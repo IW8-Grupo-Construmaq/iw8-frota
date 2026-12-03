@@ -1,0 +1,23 @@
+/* =====================================================================
+   Cores e fontes da marca — TODO o visual sai daqui.
+   Quando o design system IW8 2027 estiver disponível, basta trocar
+   os valores abaixo (e a fonte) para o site inteiro mudar.
+   ===================================================================== */
+:root {
+  --laranja: #f25c05;        /* cor principal da marca */
+  --laranja-esc: #c94a02;    /* laranja ao passar o mouse */
+  --laranja-suave: rgba(242, 92, 5, .12);
+  --grafite: #2b2f33;        /* topo, cabeçalhos de tabela */
+  --grafite-esc: #1f2326;
+  --grafite-claro: #3a3f44;
+  --fundo: #eef0f2;
+  --branco: #fff;
+  --borda: #dde1e5;
+  --texto: #22272b;
+  --texto-sec: #66707a;
+  --ok: #1f8a3b;
+  --aviso: #b7791f;
+  --erro: #c0392b;
+  --fonte: "Segoe UI", Roboto, system-ui, sans-serif;
+  --raio: 8px;
+}

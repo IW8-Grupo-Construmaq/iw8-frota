@@ -1,0 +1,560 @@
+'use strict';
+// Controle de Frota — tela do escritório (IW8 Construmaq).
+// Lê e grava direto no Supabase. O que cada pessoa pode ver e alterar
+// é decidido pelas regras de acesso do banco (RLS), não por esta tela.
+
+const sb = window.supabase.createClient(IW8.SUPABASE_URL, IW8.SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true },
+});
+const $ = id => document.getElementById(id);
+let viagens = [], locais = [], veiculos = [], pessoas = [], cfg = { raio_parada_m: 150, parada_min_minutos: 5 };
+let aberta = null, mapa = null, eu = null, iniciado = false;
+
+// ---------- utilidades ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ms = v => v ? new Date(v).getTime() : 0;
+const dataHora = v => v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
+const hora = v => new Date(v).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+const data = v => new Date(v).toLocaleDateString('pt-BR');
+const num = (n, d = 0) => (Number(n) || 0).toLocaleString('pt-BR', {minimumFractionDigits: d, maximumFractionDigits: d});
+function dur(min) {
+  min = Math.max(0, Math.round(min || 0));
+  if (min < 60) return min + ' min';
+  return Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0');
+}
+function lerNum(txt) {
+  let s = String(txt ?? '').trim().replace(/\s/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const n = Number(s);
+  return isFinite(n) ? n : NaN;
+}
+const fmtNum = n => n == null ? '' : String(n).replace('.', ',');
+const kmRodados = v => v.km_inicial != null && v.km_final != null ? Number(v.km_final) - Number(v.km_inicial) : null;
+const duracaoMin = v => ((v.fim ? ms(v.fim) : Date.now()) - ms(v.inicio)) / 60000;
+const mapsLink = (lat, lon) => `https://www.google.com/maps?q=${lat},${lon}`;
+const z2 = n => String(n).padStart(2, '0');
+const paraInputData = d => `${d.getFullYear()}-${z2(d.getMonth() + 1)}-${z2(d.getDate())}`;
+function paraInputDH(v) { if (!v) return ''; const d = new Date(v); return `${paraInputData(d)}T${z2(d.getHours())}:${z2(d.getMinutes())}`; }
+const deInputDH = s => s ? new Date(s).toISOString() : null;
+const nomeVeiculo = id => { const v = veiculos.find(x => x.id === id); return v ? v.placa : ''; };
+const novoId = () => 'e' + [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('vis'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('vis'), 3600); }
+function modal(titulo, corpoHtml, rotuloOk = 'OK', semCancelar = false) {
+  return new Promise(res => {
+    $('mTitulo').textContent = titulo; $('mCorpo').innerHTML = corpoHtml; $('mSim').textContent = rotuloOk;
+    $('mNao').hidden = semCancelar;
+    $('modal').classList.add('vis');
+    const fim = v => { $('modal').classList.remove('vis'); res(v); };
+    $('mSim').onclick = () => fim(true); $('mNao').onclick = () => fim(false);
+  });
+}
+// Traduz erros do banco para mensagens simples
+function msgErro(e) {
+  const m = (e && (e.message || e.erro)) || String(e);
+  if (/JWT|session|not authenticated/i.test(m)) return 'Sua sessão expirou. Entre de novo.';
+  if (/row-level security|permission denied|42501/i.test(m)) return 'Você não tem permissão para isso.';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'Sem conexão com a internet.';
+  return m;
+}
+async function q(promessa) {
+  const { data, error } = await promessa;
+  if (error) throw new Error(msgErro(error));
+  return data;
+}
+// Busca todas as linhas, em blocos (o Supabase devolve no máximo 1000 por vez)
+async function todas(montar, bloco = 1000) {
+  let out = [], de = 0;
+  for (;;) {
+    const parte = await q(montar().range(de, de + bloco - 1));
+    out = out.concat(parte);
+    if (parte.length < bloco) return out;
+    de += bloco;
+  }
+}
+async function contas(corpo) {
+  const { data, error } = await sb.functions.invoke('contas', { body: corpo });
+  if (error) {
+    let m = error.message;
+    try { const j = await error.context.json(); if (j && j.erro) m = j.erro; } catch (_) {}
+    throw new Error(m);
+  }
+  return data;
+}
+
+// ---------- abas ----------
+const ABAS = ['viagens', 'locais', 'pessoas', 'veiculos', 'celular', 'ajustes'];
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('ativo', x === b));
+  ABAS.forEach(a => $('aba-' + a).hidden = a !== b.dataset.aba);
+  const a = b.dataset.aba;
+  if (a === 'locais') carregarLocais();
+  if (a === 'pessoas') carregarPessoas();
+  if (a === 'veiculos') carregarVeiculos();
+  if (a === 'celular') renderCelular();
+  if (a === 'ajustes') { $('cRaio').value = fmtNum(cfg.raio_parada_m); $('cMin').value = fmtNum(cfg.parada_min_minutos); }
+});
+
+// ---------- lista de viagens ----------
+const COLS = 'id,motorista_id,motorista,veiculo_id,origem,destino,carga,notas,km_inicial,km_final,inicio,fim,status,fonte,rotulos,editado_escritorio,recebido_em,excluida_em,num_pontos,num_paradas,minutos_parado,distancia_gps_km';
+function filtradas() {
+  const de = $('fDe').value ? new Date($('fDe').value + 'T00:00').getTime() : -Infinity;
+  const ate = $('fAte').value ? new Date($('fAte').value + 'T23:59:59').getTime() : Infinity;
+  const mot = $('fMot').value, vei = $('fVei').value, q2 = $('fBusca').value.trim().toLowerCase(), excl = $('fExcl').checked;
+  return viagens.filter(v => (excl ? !!v.excluida_em : !v.excluida_em) &&
+    ms(v.inicio) >= de && ms(v.inicio) <= ate && (!mot || v.motorista === mot) && (!vei || v.veiculo_id === vei) &&
+    (!q2 || [v.origem, v.destino, v.carga, v.notas, v.motorista, nomeVeiculo(v.veiculo_id)].join(' ').toLowerCase().includes(q2)));
+}
+function situacao(v) {
+  if (v.excluida_em) return '<span class="badge del">Excluída</span>';
+  if (v.status !== 'concluida') return '<span class="badge and">● Em viagem</span>';
+  if (v.fonte === 'escritorio') return '<span class="badge esc">Lançada no escritório</span>';
+  return '<span class="badge ok">Concluída</span>';
+}
+function renderLista() {
+  const motSel = $('fMot').value, veiSel = $('fVei').value;
+  const mots = [...new Set(viagens.map(v => v.motorista).filter(Boolean))].sort();
+  $('fMot').innerHTML = '<option value="">Todos</option>' + mots.map(m => `<option ${m === motSel ? 'selected' : ''}>${esc(m)}</option>`).join('');
+  $('fVei').innerHTML = '<option value="">Todos</option>' + veiculos.map(x => `<option value="${esc(x.id)}" ${x.id === veiSel ? 'selected' : ''}>${esc(x.placa)}</option>`).join('');
+  const lista = filtradas();
+  let km = 0, tempo = 0, parado = 0;
+  lista.forEach(v => { km += kmRodados(v) || 0; tempo += duracaoMin(v); parado += Number(v.minutos_parado) || 0; });
+  $('kViagens').textContent = num(lista.length);
+  $('kKm').textContent = num(km);
+  $('kTempo').textContent = dur(tempo);
+  $('kParado').textContent = dur(parado);
+  $('tbViagens').innerHTML = lista.length ? lista.map(v => {
+    const k = kmRodados(v);
+    return `<tr class="clic" data-id="${esc(v.id)}">
+      <td>${dataHora(v.inicio)}</td><td>${esc(v.motorista)}</td><td>${esc(nomeVeiculo(v.veiculo_id))}</td>
+      <td><b>${esc(v.origem)}</b> → <b>${esc(v.destino)}</b></td><td>${esc(v.carga)}</td>
+      <td class="num">${k == null ? '<span class="sec-txt">—</span>' : num(k)}</td>
+      <td class="num">${dur(duracaoMin(v))}</td>
+      <td class="num">${v.num_pontos ? dur(v.minutos_parado) : '<span class="sec-txt">sem GPS</span>'}</td>
+      <td class="num">${v.num_pontos ? v.num_paradas : ''}</td><td>${situacao(v)}</td></tr>`;
+  }).join('') : '<tr><td colspan="10" class="vazio">Nenhuma viagem no período.</td></tr>';
+  $('rodape').textContent = `Atualizado às ${hora(Date.now())} · a lista se atualiza sozinha a cada 30 s.`;
+}
+$('tbViagens').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) abrir(tr.dataset.id); };
+['fDe', 'fAte', 'fMot', 'fVei', 'fBusca', 'fExcl'].forEach(id => $(id).addEventListener('input', renderLista));
+
+async function carregar() {
+  try {
+    const de = $('fDe').value ? new Date($('fDe').value + 'T00:00').toISOString() : null;
+    viagens = await todas(() => {
+      let r = sb.from('viagens').select(COLS).order('inicio', { ascending: false });
+      if (de) r = r.gte('inicio', de);
+      return r;
+    });
+    renderLista();
+  } catch (e) { $('rodape').textContent = 'Não consegui ler os dados: ' + e.message; }
+}
+$('fDe').addEventListener('change', carregar);
+
+// ---------- paradas ----------
+async function paradasDe(v) {
+  if (!v.num_pontos) return [];
+  const ps = await q(sb.rpc('calc_paradas', { p_viagem: v.id }));
+  return ps.map(p => {
+    const chave = String(ms(p.inicio));
+    const out = { ...p, chave, local: '', localConhecido: false };
+    const rot = (v.rotulos || {})[chave];
+    if (rot) { out.local = rot; return out; }
+    let melhor = Infinity;
+    for (const l of locais) {
+      const d = distancia(p.lat, p.lon, l.lat, l.lon);
+      if (d <= (Number(l.raio) || 200) && d < melhor) { melhor = d; out.local = l.nome; out.localConhecido = true; }
+    }
+    return out;
+  });
+}
+function distancia(lat1, lon1, lat2, lon2) {
+  const r = 6371000, rad = Math.PI / 180;
+  const a = Math.sin((lat2 - lat1) * rad / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+  return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// ---------- detalhe ----------
+const CAMPOS = [
+  ['motorista', 'Motorista', 'txt', ''], ['veiculo_id', 'Veículo', 'vei', ''], ['origem', 'Origem', 'txt', ''], ['destino', 'Destino', 'txt', ''],
+  ['carga', 'Carga', 'txt', ''], ['km_inicial', 'KM inicial', 'km', ''], ['km_final', 'KM final', 'km', ''], ['status', 'Situação', 'sit', ''],
+  ['inicio', 'Início', 'dh', 'l2'], ['fim', 'Fim', 'dh', 'l2'],
+  ['notas', 'Notas', 'area', 'l4'],
+];
+function formHtml(v, p) {
+  return CAMPOS.map(([k, rot, tipo, cls]) => {
+    const id = p + k;
+    let c;
+    if (tipo === 'area') c = `<textarea id="${id}" rows="2">${esc(v[k])}</textarea>`;
+    else if (tipo === 'dh') c = `<input id="${id}" type="datetime-local" value="${paraInputDH(v[k])}">`;
+    else if (tipo === 'km') c = `<input id="${id}" value="${esc(fmtNum(v[k]))}" inputmode="decimal">`;
+    else if (tipo === 'vei') c = `<select id="${id}"><option value="">—</option>${veiculos.filter(x => x.ativo || x.id === v[k]).map(x => `<option value="${esc(x.id)}" ${x.id === v[k] ? 'selected' : ''}>${esc(x.placa)} ${esc(x.descricao)}</option>`).join('')}</select>`;
+    else if (tipo === 'sit') c = `<select id="${id}"><option value="em_andamento" ${v[k] !== 'concluida' ? 'selected' : ''}>Em viagem</option><option value="concluida" ${v[k] === 'concluida' ? 'selected' : ''}>Concluída</option></select>`;
+    else c = `<input id="${id}" value="${esc(v[k])}">`;
+    return `<div class="${cls}"><label for="${id}">${rot}</label>${c}</div>`;
+  }).join('');
+}
+function lerForm(p, orig) {
+  const out = {};
+  for (const [k, rot, tipo] of CAMPOS) {
+    const el = $(p + k);
+    let val;
+    if (tipo === 'km') { val = lerNum(el.value); if (Number.isNaN(val)) throw new Error(rot + ' inválido'); }
+    else if (tipo === 'dh') val = deInputDH(el.value);
+    else if (tipo === 'vei') val = el.value || null;
+    else val = el.value.trim();
+    if (!orig) { out[k] = val; continue; }
+    if (tipo === 'dh') { if (Math.floor(ms(val) / 60000) !== Math.floor(ms(orig[k]) / 60000)) out[k] = val; continue; }
+    if (tipo === 'km') { if ((val == null ? null : Number(val)) !== (orig[k] == null ? null : Number(orig[k]))) out[k] = val; continue; }
+    if ((val ?? '') !== (orig[k] ?? '')) out[k] = val;
+  }
+  return out;
+}
+
+async function abrir(id, atualizando) {
+  let v, pts, pars;
+  try {
+    v = await q(sb.from('viagens').select(COLS).eq('id', id).single());
+    [pts, pars] = await Promise.all([
+      v.num_pontos ? todas(() => sb.from('pontos').select('t,lat,lon,acc').eq('viagem_id', id).order('t')) : [],
+      paradasDe(v),
+    ]);
+  } catch (e) { return toast(e.message); }
+  v.pontos = pts; v.paradas = pars;
+  aberta = v;
+  document.body.classList.add('aberta');
+  $('gTitulo').innerHTML = `${esc(v.origem || '?')}<span>→</span>${esc(v.destino || '?')}`;
+  $('gBadge').innerHTML = situacao(v);
+  if (!atualizando || !document.activeElement.closest('#gForm')) $('gForm').innerHTML = formHtml(v, 'g_');
+  $('gObs').textContent = v.fonte === 'celular' ? 'Campos alterados aqui não são sobrescritos pelo celular.' : '';
+  $('gExcluir').textContent = v.excluida_em ? 'Restaurar viagem' : 'Excluir viagem';
+  $('gExcluir').className = v.excluida_em ? 'btn sec' : 'btn perigo';
+  const k = kmRodados(v), d = duracaoMin(v);
+  $('gMini').innerHTML = `
+    <div><small>Duração</small><b>${dur(d)}</b></div>
+    <div><small>KM (painel)</small><b>${k == null ? '—' : num(k, 1)}</b></div>
+    <div><small>KM pelo GPS</small><b>${v.num_pontos ? num(v.distancia_gps_km, 1) : '—'}</b></div>
+    <div><small>Tempo parado</small><b>${v.num_pontos ? dur(v.minutos_parado) : '—'}</b></div>
+    <div><small>Em movimento</small><b>${v.num_pontos ? dur(d - v.minutos_parado) : '—'}</b></div>`;
+  $('gParadas').innerHTML = pars.length ? pars.map((p, i) => `<tr>
+      <td><span class="marc">${i + 1}</span></td>
+      <td><input class="rot ${p.localConhecido ? 'conh' : ''}" data-chave="${p.chave}" value="${esc(p.local)}" placeholder="Dê um nome (ex.: Obra Cliente X)" title="${p.localConhecido ? 'Nome vindo dos locais conhecidos' : ''}"></td>
+      <td>${dataHora(p.inicio)}</td><td>${p.em_andamento ? '<span class="badge and">ainda parado</span>' : hora(p.fim)}</td>
+      <td class="num"><b>${dur(p.minutos)}</b></td>
+      <td style="white-space:nowrap"><a class="btn sec peq" href="${mapsLink(p.lat, p.lon)}" target="_blank" rel="noopener">Google Maps</a>
+        <button class="btn sec peq" data-salvar-local="${i}">Salvar como local</button></td></tr>`).join('')
+    : `<tr><td colspan="6" class="vazio">${v.num_pontos ? 'Nenhuma parada de ' + num(cfg.parada_min_minutos) + ' min ou mais.' : 'Viagem sem trajeto de GPS.'}</td></tr>`;
+  $('gRodape').textContent = (v.num_pontos ? `${num(v.num_pontos)} pontos de GPS · último envio do celular em ${dataHora(v.recebido_em)}.` : '') +
+    (v.status !== 'concluida' && !v.excluida_em ? ' Viagem em andamento: esta tela se atualiza a cada 30 s.' : '');
+  desenharMapa(v, atualizando);
+}
+function fechar() { document.body.classList.remove('aberta'); aberta = null; }
+$('gFechar').onclick = fechar; $('fundo').onclick = fechar;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('modal').classList.contains('vis')) $('mNao').click(); else fechar(); } });
+
+function desenharMapa(v, manterVista) {
+  const el = $('mapa');
+  const vista = manterVista && mapa ? { c: mapa.getCenter(), z: mapa.getZoom() } : null;
+  if (mapa) { mapa.remove(); mapa = null; }
+  el.innerHTML = '';
+  if (!v.pontos.length) { el.innerHTML = '<div class="mapa-off">Sem trajeto de GPS nesta viagem.</div>'; return; }
+  if (typeof L === 'undefined') { el.innerHTML = '<div class="mapa-off">Mapa indisponível no momento. As paradas abaixo continuam valendo — use os links do Google Maps.</div>'; return; }
+  mapa = L.map(el);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+  const bons = v.pontos.filter(p => p.acc <= 100);
+  const linha = (bons.length ? bons : v.pontos).map(p => [p.lat, p.lon]);
+  const cor = getComputedStyle(document.documentElement).getPropertyValue('--laranja').trim() || '#f25c05';
+  const pl = L.polyline(linha, { color: cor, weight: 4, opacity: .9 }).addTo(mapa);
+  const ini = v.pontos[0], fim = v.pontos[v.pontos.length - 1];
+  L.circleMarker([ini.lat, ini.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#1f8a3b', fillOpacity: 1 }).addTo(mapa).bindTooltip('Início ' + hora(ini.t));
+  L.circleMarker([fim.lat, fim.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#2b2f33', fillOpacity: 1 }).addTo(mapa).bindTooltip((v.status === 'concluida' ? 'Fim ' : 'Última posição ') + hora(fim.t));
+  v.paradas.forEach((p, i) => {
+    L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<span class="marc">${i + 1}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
+      .addTo(mapa).bindPopup(`<b>${esc(p.local || 'Parada ' + (i + 1))}</b><br>${hora(p.inicio)} – ${p.em_andamento ? 'agora' : hora(p.fim)}<br>Parado: <b>${dur(p.minutos)}</b>`);
+  });
+  if (vista) mapa.setView(vista.c, vista.z); else mapa.fitBounds(pl.getBounds(), { padding: [24, 24], maxZoom: 16 });
+  setTimeout(() => mapa && mapa.invalidateSize(), 250);
+}
+
+$('gSalvar').onclick = async () => {
+  if (!aberta) return;
+  let mud;
+  try { mud = lerForm('g_', aberta); } catch (e) { return toast(e.message); }
+  const rot = { ...(aberta.rotulos || {}) }; let mudouRot = false;
+  document.querySelectorAll('#gParadas .rot').forEach(inp => {
+    const p = aberta.paradas.find(x => x.chave === inp.dataset.chave);
+    const novo = inp.value.trim();
+    if (p && p.localConhecido && novo === p.local) return; // nome automático, sem mudança
+    const atual = rot[inp.dataset.chave] || '';
+    if (novo !== atual) { mudouRot = true; if (novo) rot[inp.dataset.chave] = novo; else delete rot[inp.dataset.chave]; }
+  });
+  if (mudouRot) mud.rotulos = rot;
+  if (!Object.keys(mud).length) return toast('Nada para salvar.');
+  try { await q(sb.from('viagens').update(mud).eq('id', aberta.id)); toast('Salvo.'); await carregar(); abrir(aberta.id); }
+  catch (e) { toast(e.message); }
+};
+$('gExcluir').onclick = async () => {
+  if (!aberta) return;
+  if (aberta.excluida_em) {
+    try { await q(sb.from('viagens').update({ excluida_em: null }).eq('id', aberta.id)); toast('Viagem restaurada.'); await carregar(); abrir(aberta.id); } catch (e) { toast(e.message); }
+    return;
+  }
+  if (!await modal('Excluir viagem?', `<p>${esc(aberta.origem)} → ${esc(aberta.destino)} em ${dataHora(aberta.inicio)}.</p><p class="sec-txt">Ela some da lista, mas dá para recuperar marcando “Mostrar excluídas”.</p>`, 'Excluir')) return;
+  try { await q(sb.from('viagens').update({ excluida_em: new Date().toISOString() }).eq('id', aberta.id)); fechar(); toast('Viagem excluída.'); carregar(); } catch (e) { toast(e.message); }
+};
+$('gParadas').addEventListener('click', async e => {
+  const b = e.target.closest('[data-salvar-local]'); if (!b || !aberta) return;
+  const p = aberta.paradas[+b.dataset.salvarLocal];
+  const nomeSug = document.querySelector(`#gParadas .rot[data-chave="${p.chave}"]`).value.trim();
+  if (!await modal('Salvar como local conhecido', `<div class="form" style="grid-template-columns:3fr 1fr">
+      <div><label for="slNome">Nome do local</label><input id="slNome" value="${esc(nomeSug)}"></div>
+      <div><label for="slRaio">Raio (m)</label><input id="slRaio" value="200"></div></div>
+      <p class="sec-txt">Paradas futuras (e passadas) dentro desse raio receberão esse nome.</p>`, 'Salvar')) return;
+  const nome = $('slNome').value.trim(); const raio = lerNum($('slRaio').value) || 200;
+  if (!nome) return toast('Informe o nome.');
+  try { await q(sb.from('locais').insert({ nome, lat: p.lat, lon: p.lon, raio })); toast('Local salvo.'); await carregarLocais(true); abrir(aberta.id); } catch (e) { toast(e.message); }
+});
+
+// ---------- nova viagem (lançamento manual) ----------
+$('btNovo').onclick = async () => {
+  const agora = new Date().toISOString();
+  const ok = await modal('Nova viagem (lançamento manual, sem GPS)', `<div class="form">${formHtml({ inicio: agora, fim: agora, status: 'concluida' }, 'n_')}</div>
+    <p class="sec-txt">Viagens com GPS são criadas pelo motorista no app.</p>`, 'Salvar');
+  if (!ok) return;
+  let d;
+  try { d = lerForm('n_', null); } catch (e) { return toast(e.message); }
+  if (!d.origem || !d.destino) return toast('Informe origem e destino.');
+  if (!d.inicio) return toast('Informe o início.');
+  const reg = { ...d, id: novoId(), fonte: 'escritorio' };
+  try { await q(sb.from('viagens').insert(reg)); toast('Viagem lançada.'); await carregar(); abrir(reg.id); } catch (e) { toast(e.message); }
+};
+
+// ---------- exportar (CSV que abre no Excel) ----------
+function baixarCsv(nome, linhas) {
+  const cel = x => { const s = x == null ? '' : String(x); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const txt = '﻿' + linhas.map(l => l.map(cel).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
+  a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const dec = (n, d = 1) => n == null ? '' : Number(n).toFixed(d).replace('.', ',');
+const periodo = () => ($('fDe').value || 'inicio') + '_a_' + ($('fAte').value || 'hoje');
+$('btCsvViagens').onclick = () => {
+  const l = [['Data início', 'Hora início', 'Data fim', 'Hora fim', 'Situação', 'Motorista', 'Veículo', 'Origem', 'Destino', 'Carga',
+    'KM inicial', 'KM final', 'KM rodados', 'KM pelo GPS', 'Duração (min)', 'Tempo parado (min)', 'Nº de paradas', 'Notas', 'Lançada por']];
+  filtradas().slice().reverse().forEach(v => l.push([data(v.inicio), hora(v.inicio), v.fim ? data(v.fim) : '', v.fim ? hora(v.fim) : '',
+    v.status === 'concluida' ? 'Concluída' : 'Em viagem', v.motorista, nomeVeiculo(v.veiculo_id), v.origem, v.destino, v.carga,
+    dec(v.km_inicial), dec(v.km_final), dec(kmRodados(v)), v.num_pontos ? dec(v.distancia_gps_km) : '',
+    Math.round(duracaoMin(v)), v.num_pontos ? Math.round(v.minutos_parado) : '', v.num_pontos ? v.num_paradas : '', v.notas,
+    v.fonte === 'escritorio' ? 'Escritório' : 'Celular']));
+  baixarCsv(`viagens_${periodo()}.csv`, l);
+};
+$('btCsvParadas').onclick = async () => {
+  const b = $('btCsvParadas'); b.disabled = true; const txt = b.textContent; b.textContent = 'Calculando…';
+  try {
+    const lista = filtradas().slice().reverse().filter(v => v.num_paradas > 0);
+    const l = [['Data', 'Motorista', 'Veículo', 'Viagem', 'Chegada', 'Saída', 'Tempo parado (min)', 'Local', 'Latitude', 'Longitude', 'Mapa']];
+    for (let i = 0; i < lista.length; i += 6) {
+      const lote = lista.slice(i, i + 6);
+      const res = await Promise.all(lote.map(paradasDe));
+      lote.forEach((v, j) => res[j].forEach(p => l.push([data(p.inicio), v.motorista, nomeVeiculo(v.veiculo_id), `${v.origem} → ${v.destino}`,
+        hora(p.inicio), p.em_andamento ? '' : hora(p.fim), Math.round(p.minutos), p.local, dec(p.lat, 6), dec(p.lon, 6), mapsLink(p.lat, p.lon)])));
+    }
+    baixarCsv(`paradas_${periodo()}.csv`, l);
+  } catch (e) { toast(e.message); }
+  finally { b.disabled = false; b.textContent = txt; }
+};
+
+// ---------- locais conhecidos ----------
+async function carregarLocais(silencioso) {
+  try { locais = await q(sb.from('locais').select('*').order('nome')); } catch (e) { if (!silencioso) toast(e.message); return; }
+  $('tbLocais').innerHTML = locais.length ? locais.map(l => `<tr><td><b>${esc(l.nome)}</b></td>
+    <td class="num">${dec(l.lat, 6)}</td><td class="num">${dec(l.lon, 6)}</td><td class="num">${num(l.raio)} m</td>
+    <td style="text-align:right;white-space:nowrap"><a class="btn sec peq" href="${mapsLink(l.lat, l.lon)}" target="_blank" rel="noopener">Google Maps</a>
+    <button class="btn perigo peq" data-del="${esc(l.id)}">Excluir</button></td></tr>`).join('')
+    : '<tr><td colspan="5" class="vazio">Nenhum local cadastrado.</td></tr>';
+}
+$('btAddLocal').onclick = async () => {
+  const nome = $('lNome').value.trim(), lat = lerNum($('lLat').value), lon = lerNum($('lLon').value), raio = lerNum($('lRaio').value) || 200;
+  if (!nome || lat == null || lon == null || isNaN(lat) || isNaN(lon)) return toast('Informe nome, latitude e longitude.');
+  try { await q(sb.from('locais').insert({ nome, lat, lon, raio })); ['lNome', 'lLat', 'lLon'].forEach(i => $(i).value = ''); toast('Local adicionado.'); carregarLocais(); }
+  catch (e) { toast(e.message); }
+};
+$('tbLocais').onclick = async e => {
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  if (!await modal('Excluir local?', '<p>As paradas nesse lugar deixam de receber o nome automaticamente.</p>', 'Excluir')) return;
+  try { await q(sb.from('locais').delete().eq('id', b.dataset.del)); carregarLocais(); } catch (err) { toast(err.message); }
+};
+
+// ---------- motoristas e acessos ----------
+async function carregarPessoas() {
+  try { pessoas = await q(sb.from('perfis').select('*').order('papel').order('nome')); } catch (e) { return toast(e.message); }
+  $('tbPessoas').innerHTML = pessoas.map(p => `<tr class="${p.ativo ? '' : 'inativo'}">
+    <td><b>${esc(p.nome)}</b>${p.id === eu.id ? ' <span class="sec-txt">(você)</span>' : ''}</td>
+    <td>${p.papel === 'motorista' ? 'Motorista' : 'Escritório'}</td>
+    <td>${esc(p.usuario || p.email || '')}</td>
+    <td>${p.ativo ? '<span class="badge ok">Ativo</span>' : '<span class="badge del">Desativado</span>'}</td>
+    <td>${data(p.criado_em)}</td>
+    <td style="text-align:right;white-space:nowrap">
+      <button class="btn sec peq" data-senha="${esc(p.id)}">${p.papel === 'motorista' ? 'Novo PIN' : 'Nova senha'}</button>
+      ${p.id === eu.id ? '' : `<button class="btn ${p.ativo ? 'perigo' : 'sec'} peq" data-ativar="${esc(p.id)}" data-v="${p.ativo ? 0 : 1}">${p.ativo ? 'Desativar' : 'Reativar'}</button>`}
+    </td></tr>`).join('');
+}
+function pinAleatorio() {
+  for (;;) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+    const s = String(n).padStart(6, '0');
+    if (!/^(\d)\1{5}$/.test(s) && !'0123456789'.includes(s) && !'9876543210'.includes(s)) return s;
+  }
+}
+$('btPinAleat').onclick = () => { $('mPin').value = pinAleatorio(); };
+$('btAddMot').onclick = async () => {
+  const nome = $('mNome').value.trim(), usuario = $('mUsuario').value.trim().toLowerCase(), pin = $('mPin').value.trim();
+  const b = $('btAddMot'); b.disabled = true;
+  try {
+    await contas({ acao: 'criar_motorista', nome, usuario, pin });
+    await modal('Motorista cadastrado', `<p><b>${esc(nome)}</b> já pode entrar no app com:</p>
+      <p style="font-size:18px">Usuário: <b>${esc(usuario)}</b><br>PIN: <b>${esc(pin)}</b></p>
+      <p class="sec-txt">Anote e entregue ao motorista. Por segurança, o PIN não fica visível depois; se ele esquecer, gere um novo.</p>`, 'Pronto', true);
+    ['mNome', 'mUsuario', 'mPin'].forEach(i => $(i).value = '');
+    carregarPessoas();
+  } catch (e) { toast(e.message); }
+  finally { b.disabled = false; }
+};
+$('btAddEsc').onclick = async () => {
+  const nome = $('eNome').value.trim(), email = $('eEmail').value.trim(), senha = $('eSenha').value;
+  const b = $('btAddEsc'); b.disabled = true;
+  try {
+    await contas({ acao: 'criar_escritorio', nome, email, senha });
+    toast('Acesso do escritório criado.');
+    ['eNome', 'eEmail', 'eSenha'].forEach(i => $(i).value = '');
+    carregarPessoas();
+  } catch (e) { toast(e.message); }
+  finally { b.disabled = false; }
+};
+$('tbPessoas').onclick = async e => {
+  const bs = e.target.closest('[data-senha]'), ba = e.target.closest('[data-ativar]');
+  if (bs) {
+    const p = pessoas.find(x => x.id === bs.dataset.senha); const mot = p.papel === 'motorista';
+    const sug = mot ? pinAleatorio() : '';
+    if (!await modal(mot ? 'Novo PIN para ' + p.nome : 'Nova senha para ' + p.nome,
+      `<div class="form" style="grid-template-columns:1fr"><div><label for="npVal">${mot ? 'PIN (6 números)' : 'Senha (mín. 10 caracteres)'}</label><input id="npVal" value="${sug}" autocomplete="off"></div></div>`, 'Salvar')) return;
+    const val = $('npVal').value.trim();
+    try { await contas({ acao: mot ? 'novo_pin' : 'nova_senha', id: p.id, senha: val }); toast(mot ? `PIN trocado. Novo PIN: ${val}` : 'Senha trocada.'); } catch (err) { toast(err.message); }
+  }
+  if (ba) {
+    const ativo = ba.dataset.v === '1';
+    if (!ativo && !await modal('Desativar acesso?', '<p>A pessoa deixa de entrar e de enviar dados na hora. As viagens dela continuam guardadas. Dá para reativar depois.</p>', 'Desativar')) return;
+    try { await contas({ acao: 'ativar', id: ba.dataset.ativar, ativo }); toast(ativo ? 'Acesso reativado.' : 'Acesso desativado.'); carregarPessoas(); } catch (err) { toast(err.message); }
+  }
+};
+
+// ---------- veículos ----------
+async function carregarVeiculos(silencioso) {
+  try { veiculos = await q(sb.from('veiculos').select('*').order('placa')); } catch (e) { if (!silencioso) toast(e.message); return; }
+  $('tbVeiculos').innerHTML = veiculos.length ? veiculos.map(v => `<tr class="${v.ativo ? '' : 'inativo'}"><td><b>${esc(v.placa)}</b></td><td>${esc(v.descricao)}</td>
+    <td>${v.ativo ? '<span class="badge ok">Em uso</span>' : '<span class="badge esc">Fora de uso</span>'}</td>
+    <td style="text-align:right"><button class="btn sec peq" data-vei="${esc(v.id)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? 'Tirar de uso' : 'Voltar a usar'}</button></td></tr>`).join('')
+    : '<tr><td colspan="4" class="vazio">Nenhum veículo cadastrado.</td></tr>';
+}
+$('btAddVei').onclick = async () => {
+  const placa = $('vPlaca').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''), descricao = $('vDesc').value.trim();
+  if (placa.length < 7) return toast('Informe a placa (7 caracteres).');
+  try { await q(sb.from('veiculos').insert({ placa, descricao })); $('vPlaca').value = $('vDesc').value = ''; toast('Veículo adicionado.'); carregarVeiculos(); }
+  catch (e) { toast(/duplicate|unique/i.test(e.message) ? 'Essa placa já está cadastrada.' : e.message); }
+};
+$('tbVeiculos').onclick = async e => {
+  const b = e.target.closest('[data-vei]'); if (!b) return;
+  try { await q(sb.from('veiculos').update({ ativo: b.dataset.v === '1' }).eq('id', b.dataset.vei)); carregarVeiculos(); } catch (err) { toast(err.message); }
+};
+
+// ---------- celular ----------
+function qrImg(texto) {
+  if (typeof qrcode === 'undefined') return '<p class="erro-txt">Gerador de QR indisponível.</p>';
+  const qq = qrcode(0, 'M'); qq.addData(texto); qq.make();
+  return `<img alt="QR code para baixar o app" src="${qq.createDataURL(8, 2)}">`;
+}
+async function renderCelular() {
+  $('qrApk').innerHTML = qrImg(IW8.APK_URL);
+  try { cfg = await q(sb.from('config').select('*').eq('id', 1).single()); } catch (_) {}
+  $('txtApk').innerHTML = cfg.apk_versao
+    ? `Versão ${esc(cfg.apk_versao)} · publicada em ${dataHora(cfg.apk_atualizado_em)}<br><a href="${esc(IW8.APK_URL)}">baixar por aqui</a>`
+    : '<span class="erro-txt">O app ainda não foi publicado. Ele aparece aqui depois da primeira compilação no GitHub.</span>';
+}
+
+// ---------- ajustes ----------
+$('btCfg').onclick = async () => {
+  const raio = lerNum($('cRaio').value), min = lerNum($('cMin').value);
+  if (!(raio > 0) || !(min > 0)) return toast('Informe valores maiores que zero.');
+  const b = $('btCfg'); b.disabled = true;
+  try { await q(sb.rpc('salvar_config_paradas', { p_raio: raio, p_min: min })); cfg.raio_parada_m = raio; cfg.parada_min_minutos = min; toast('Salvo. Viagens recalculadas.'); carregar(); }
+  catch (e) { toast(e.message); }
+  finally { b.disabled = false; }
+};
+$('btSenha').onclick = async () => {
+  const s = $('sNova').value;
+  if (s !== $('sNova2').value) return toast('As senhas não conferem.');
+  if (s.length < 10) return toast('A senha precisa ter pelo menos 10 caracteres.');
+  try { await q(sb.auth.updateUser({ password: s })); $('sNova').value = $('sNova2').value = ''; toast('Senha trocada.'); } catch (e) { toast(e.message); }
+};
+
+// ---------- login ----------
+function mostrarLogin(msg) {
+  $('login').hidden = false; $('lgErro').textContent = msg || '';
+  $('lgEntrarBox').hidden = false; $('lgPrimeiroBox').hidden = true;
+  setTimeout(() => $('lgEmail').focus(), 50);
+}
+async function entrar() {
+  $('lgErro').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('lgEmail').value.trim(), password: $('lgSenha').value });
+  if (error) { $('lgErro').textContent = /invalid/i.test(error.message) ? 'E-mail ou senha incorretos.' : msgErro(error); return; }
+  $('lgSenha').value = '';
+  await iniciarApp();
+}
+$('lgEntrar').onclick = entrar;
+['lgEmail', 'lgSenha'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); }));
+$('lgIrPrimeiro').onclick = () => { $('lgEntrarBox').hidden = true; $('lgPrimeiroBox').hidden = false; $('lgErro').textContent = ''; };
+$('lgVoltar').onclick = () => mostrarLogin();
+$('paCriar').onclick = async () => {
+  const s = $('paSenha').value;
+  if (s !== $('paSenha2').value) { $('lgErro').textContent = 'As senhas não conferem.'; return; }
+  try {
+    await contas({ acao: 'primeiro_acesso', codigo: $('paCodigo').value, nome: $('paNome').value, email: $('paEmail').value, senha: s });
+    const { error } = await sb.auth.signInWithPassword({ email: $('paEmail').value.trim(), password: s });
+    if (error) throw error;
+    await iniciarApp();
+  } catch (e) { $('lgErro').textContent = msgErro(e); }
+};
+$('btSair').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---------- início ----------
+async function iniciarApp() {
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return mostrarLogin();
+  let p;
+  try { p = await q(sb.from('perfis').select('*').eq('id', user.id).maybeSingle()); } catch (e) { return mostrarLogin(e.message); }
+  if (!p || !p.ativo || p.papel !== 'escritorio') {
+    await sb.auth.signOut();
+    return mostrarLogin(p && p.papel === 'motorista' ? 'Motoristas usam o app no celular. Este site é do escritório.' : 'Seu acesso não está ativo no escritório.');
+  }
+  eu = p;
+  $('login').hidden = true;
+  $('quem').textContent = p.nome;
+  try { cfg = await q(sb.from('config').select('*').eq('id', 1).single()); } catch (_) {}
+  await Promise.all([carregarLocais(true), carregarVeiculos(true)]);
+  await carregar();
+  if (iniciado) return;
+  iniciado = true;
+  setInterval(() => { if (!document.hidden && $('login').hidden) carregar(); }, 30000);
+  setInterval(() => {
+    if (aberta && aberta.status !== 'concluida' && !document.hidden && !document.activeElement.closest('#gaveta')) abrir(aberta.id, true);
+  }, 30000);
+}
+(function () {
+  const hoje = new Date(), ini = new Date(); ini.setDate(ini.getDate() - 30);
+  $('fDe').value = paraInputData(ini); $('fAte').value = paraInputData(hoje);
+  iniciarApp();
+})();

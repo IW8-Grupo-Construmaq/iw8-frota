@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Frota — IW8 Construmaq</title>
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--fundo);color:var(--texto);font-family:var(--fonte);font-size:14px}
+  header{background:var(--grafite);color:#fff;display:flex;align-items:center;gap:18px;padding:0 22px;height:62px;border-bottom:4px solid var(--laranja)}
+  .marca{font-weight:800;font-size:20px;letter-spacing:.5px;white-space:nowrap} .marca b{color:var(--laranja)}
+  .titulo{font-size:15px;color:#cfd5da;border-left:1px solid #4a5056;padding-left:16px;white-space:nowrap}
+  nav{display:flex;gap:2px;margin-left:16px;height:100%;overflow-x:auto}
+  nav button{background:none;border:0;color:#cfd5da;font:inherit;font-size:14px;padding:0 12px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-4px;white-space:nowrap}
+  nav button:hover{color:#fff}
+  nav button.ativo{color:#fff;border-bottom-color:#fff;font-weight:600}
+  header .dir{margin-left:auto;display:flex;align-items:center;gap:10px;white-space:nowrap}
+  #quem{color:#cfd5da;font-size:13px}
+  main{padding:20px 22px;max-width:1500px;margin:0 auto}
+  .btn{text-decoration:none;display:inline-block;background:var(--laranja);color:#fff;border:0;border-radius:6px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:var(--laranja-esc)}
+  .btn:disabled{opacity:.6;cursor:wait}
+  .btn.sec{background:var(--branco);color:var(--texto);border:1px solid var(--borda);font-weight:500}
+  .btn.sec:hover{border-color:var(--laranja);color:var(--laranja)}
+  .btn.perigo{background:var(--branco);color:var(--erro);border:1px solid #e8c2bd;font-weight:500}
+  .btn.peq{padding:5px 10px;font-size:13px}
+  .btn.topo{background:transparent;color:#cfd5da;border:1px solid #4a5056;font-weight:500;padding:6px 12px}
+  .filtros{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;background:var(--branco);padding:14px 16px;border-radius:var(--raio);border:1px solid var(--borda)}
+  .filtros label,.form label{display:block;font-size:12px;color:var(--texto-sec);margin-bottom:4px}
+  input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--borda);border-radius:6px;background:#fff;color:var(--texto)}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--laranja);border-color:transparent}
+  .chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--texto-sec);padding-bottom:8px}
+  .filtros .esp{flex:1}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
+  .kpi{background:var(--branco);border:1px solid var(--borda);border-radius:var(--raio);padding:14px 16px;border-left:4px solid var(--laranja)}
+  .kpi small{color:var(--texto-sec);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  .kpi div{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .tabela{background:var(--branco);border:1px solid var(--borda);border-radius:var(--raio);overflow:auto}
+  table{border-collapse:collapse;width:100%}
+  th{background:var(--grafite);color:#fff;text-align:left;font-weight:600;font-size:12.5px;padding:10px 12px;white-space:nowrap;position:sticky;top:0}
+  td{padding:9px 12px;border-bottom:1px solid #eceff1;vertical-align:middle}
+  tbody tr:hover{background:var(--laranja-suave)}
+  tr.clic{cursor:pointer}
+  tr.inativo td{color:var(--texto-sec)}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+  .badge.and{background:#fff1e8;color:var(--laranja-esc)} .badge.ok{background:#e6f4ea;color:var(--ok)}
+  .badge.esc{background:#eceff1;color:var(--texto-sec)} .badge.del{background:#fbe9e7;color:var(--erro)}
+  .sec-txt{color:var(--texto-sec);font-size:12.5px}
+  .vazio{padding:40px;text-align:center;color:var(--texto-sec)}
+  .painel{background:var(--branco);border:1px solid var(--borda);border-radius:var(--raio);padding:18px 20px;margin-bottom:16px}
+  .painel h2{margin:0 0 12px;font-size:17px}
+  .painel p{line-height:1.5;margin:6px 0}
+  .passos li{margin-bottom:12px;line-height:1.5}
+  .grade2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  #fundo{position:fixed;inset:0;background:rgba(20,22,25,.45);display:none;z-index:40}
+  #gaveta{position:fixed;top:0;right:0;bottom:0;width:min(980px,96vw);background:var(--fundo);z-index:41;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.25)}
+  body.aberta #fundo{display:block} body.aberta #gaveta{transform:none}
+  .g-topo{background:var(--grafite);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;border-bottom:4px solid var(--laranja)}
+  .g-topo h2{margin:0;font-size:18px;font-weight:600} .g-topo h2 span{color:var(--laranja);margin:0 8px}
+  .g-topo .x{margin-left:auto;background:none;border:0;color:#fff;font-size:26px;cursor:pointer;line-height:1}
+  .g-corpo{overflow:auto;padding:18px 20px;flex:1}
+  .form{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 14px}
+  .form .l2{grid-column:span 2} .form .l4{grid-column:span 4}
+  .form input,.form textarea,.form select{width:100%}
+  .acoes{display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap}
+  .mini{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0}
+  .mini div{background:var(--branco);border:1px solid var(--borda);border-radius:6px;padding:10px 12px}
+  .mini small{display:block;color:var(--texto-sec);font-size:11.5px;text-transform:uppercase}
+  .mini b{font-size:17px;font-variant-numeric:tabular-nums}
+  #mapa{height:340px;border-radius:var(--raio);border:1px solid var(--borda);background:#dfe3e6;margin-bottom:14px}
+  .mapa-off{display:flex;align-items:center;justify-content:center;color:var(--texto-sec);height:100%;text-align:center;padding:20px}
+  .rot{width:100%;min-width:160px;padding:5px 8px}
+  .rot.conh{color:var(--ok)}
+  .marc{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--laranja);color:#fff;font-weight:700;font-size:12px}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--grafite);color:#fff;padding:11px 18px;border-radius:var(--raio);transition:transform .2s;z-index:90;border-left:4px solid var(--laranja);max-width:90vw}
+  #toast.vis{transform:translate(-50%,0)}
+  #modal{position:fixed;inset:0;background:rgba(20,22,25,.5);display:none;align-items:center;justify-content:center;z-index:50}
+  #modal.vis{display:flex}
+  #modal .caixa{background:var(--branco);border-radius:10px;padding:20px 22px;width:min(680px,94vw);border-top:4px solid var(--laranja);max-height:92vh;overflow:auto}
+  #modal h3{margin:0 0 12px}
+  #login{position:fixed;inset:0;background:var(--grafite-esc);z-index:80;display:flex;align-items:center;justify-content:center}
+  #login .caixa{background:var(--branco);border-radius:10px;padding:28px 30px;width:min(400px,92vw);border-top:5px solid var(--laranja)}
+  #login h2{margin:0 0 6px} #login input{width:100%;margin:6px 0 10px;font-size:16px;padding:10px 12px}
+  #login .btn{width:100%;padding:11px;margin-top:4px}
+  #login .marca{color:var(--grafite);font-size:22px;margin-bottom:14px}
+  .link{background:none;border:0;color:var(--texto-sec);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px;padding:10px 0 0}
+  .qr{background:#fff;border:1px solid var(--borda);border-radius:var(--raio);padding:14px;text-align:center;width:300px}
+  .qr img{width:240px;height:240px;image-rendering:pixelated}
+  .ok-txt{color:var(--ok)} .erro-txt{color:var(--erro)}
+  [hidden]{display:none!important}
+  @media (max-width:1450px){.titulo{display:none}}
+  @media (max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.form{grid-template-columns:1fr 1fr}.form .l4{grid-column:span 2}.mini{grid-template-columns:repeat(2,1fr)}.titulo,#quem{display:none}.grade2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <span class="marca">IW8 <b>CONSTRUMAQ</b></span>
+  <span class="titulo">Controle de Frota</span>
+  <nav>
+    <button data-aba="viagens" class="ativo">Viagens</button>
+    <button data-aba="locais">Locais</button>
+    <button data-aba="pessoas">Acessos</button>
+    <button data-aba="veiculos">Veículos</button>
+    <button data-aba="celular">App do motorista</button>
+    <button data-aba="ajustes">Ajustes</button>
+  </nav>
+  <div class="dir"><span id="quem"></span><button class="btn" id="btNovo">+ Nova viagem</button><button class="btn topo" id="btSair">Sair</button></div>
+</header>
+
+<main>
+  <!-- VIAGENS -->
+  <section id="aba-viagens">
+    <div class="filtros">
+      <div><label for="fDe">De</label><input type="date" id="fDe"></div>
+      <div><label for="fAte">Até</label><input type="date" id="fAte"></div>
+      <div><label for="fMot">Motorista</label><select id="fMot"><option value="">Todos</option></select></div>
+      <div><label for="fVei">Veículo</label><select id="fVei"><option value="">Todos</option></select></div>
+      <div><label for="fBusca">Buscar</label><input id="fBusca" placeholder="Origem, destino, carga, notas…" style="width:220px"></div>
+      <label class="chk"><input type="checkbox" id="fExcl"> Mostrar excluídas</label>
+      <div class="esp"></div>
+      <button class="btn sec" id="btCsvViagens">Exportar viagens (Excel)</button>
+      <button class="btn sec" id="btCsvParadas">Exportar paradas (Excel)</button>
+    </div>
+    <div class="cards">
+      <div class="kpi"><small>Viagens</small><div id="kViagens">0</div></div>
+      <div class="kpi"><small>KM rodados (painel)</small><div id="kKm">0</div></div>
+      <div class="kpi"><small>Tempo em viagem</small><div id="kTempo">0h</div></div>
+      <div class="kpi"><small>Tempo parado</small><div id="kParado">0h</div></div>
+    </div>
+    <div class="tabela">
+      <table>
+        <thead><tr>
+          <th>Início</th><th>Motorista</th><th>Veículo</th><th>Origem → Destino</th><th>Carga</th>
+          <th class="num">KM</th><th class="num">Duração</th><th class="num">Parado</th><th class="num">Paradas</th><th>Situação</th>
+        </tr></thead>
+        <tbody id="tbViagens"></tbody>
+      </table>
+    </div>
+    <p class="sec-txt" id="rodape"></p>
+  </section>
+
+  <!-- LOCAIS -->
+  <section id="aba-locais" hidden>
+    <div class="painel">
+      <h2>Locais conhecidos</h2>
+      <p class="sec-txt">Quando o caminhão para dentro do raio de um local cadastrado (empresa, depósito, obras e clientes frequentes), a parada recebe o nome automaticamente.
+        Dica: no detalhe de uma viagem, use “Salvar como local” numa parada.</p>
+      <div class="form" style="grid-template-columns:2fr 1fr 1fr 1fr auto;align-items:end;margin-top:14px">
+        <div><label for="lNome">Nome</label><input id="lNome" placeholder="Ex.: Pátio IW8"></div>
+        <div><label for="lLat">Latitude</label><input id="lLat" placeholder="-23,550520"></div>
+        <div><label for="lLon">Longitude</label><input id="lLon" placeholder="-46,633308"></div>
+        <div><label for="lRaio">Raio (m)</label><input id="lRaio" value="200"></div>
+        <div><button class="btn" id="btAddLocal">Adicionar</button></div>
+      </div>
+    </div>
+    <div class="tabela"><table>
+      <thead><tr><th>Nome</th><th class="num">Latitude</th><th class="num">Longitude</th><th class="num">Raio</th><th></th></tr></thead>
+      <tbody id="tbLocais"></tbody>
+    </table></div>
+  </section>
+
+  <!-- PESSOAS -->
+  <section id="aba-pessoas" hidden>
+    <div class="grade2">
+      <div class="painel">
+        <h2>Cadastrar motorista</h2>
+        <p class="sec-txt">O motorista entra no app com o <b>usuário</b> e o <b>PIN de 6 números</b> criados aqui. Anote e entregue a ele pessoalmente.</p>
+        <div class="form" style="grid-template-columns:1fr 1fr">
+          <div class="l2"><label for="mNome">Nome</label><input id="mNome" placeholder="Ex.: João da Silva"></div>
+          <div><label for="mUsuario">Usuário (sem espaços)</label><input id="mUsuario" placeholder="joao.silva" autocapitalize="off"></div>
+          <div><label for="mPin">PIN (6 números)</label><input id="mPin" inputmode="numeric" maxlength="6" placeholder="Ex.: 482913"></div>
+        </div>
+        <div class="acoes"><button class="btn" id="btAddMot">Cadastrar motorista</button><button class="btn sec" id="btPinAleat">Sortear PIN</button></div>
+      </div>
+      <div class="painel">
+        <h2>Cadastrar pessoa do escritório</h2>
+        <p class="sec-txt">Quem acessa este site. Entra com e-mail e senha (mínimo 10 caracteres).</p>
+        <div class="form" style="grid-template-columns:1fr 1fr">
+          <div class="l2"><label for="eNome">Nome</label><input id="eNome"></div>
+          <div><label for="eEmail">E-mail</label><input id="eEmail" type="email" autocomplete="off"></div>
+          <div><label for="eSenha">Senha inicial</label><input id="eSenha" type="text" autocomplete="off"></div>
+        </div>
+        <div class="acoes"><button class="btn" id="btAddEsc">Cadastrar no escritório</button></div>
+      </div>
+    </div>
+    <div class="tabela"><table>
+      <thead><tr><th>Nome</th><th>Tipo</th><th>Login</th><th>Situação</th><th>Cadastrado em</th><th></th></tr></thead>
+      <tbody id="tbPessoas"></tbody>
+    </table></div>
+  </section>
+
+  <!-- VEÍCULOS -->
+  <section id="aba-veiculos" hidden>
+    <div class="painel">
+      <h2>Veículos</h2>
+      <p class="sec-txt">Cadastre os veículos da frota. No detalhe de cada viagem, o escritório escolhe qual veículo foi usado.</p>
+      <div class="form" style="grid-template-columns:1fr 2fr auto;align-items:end;margin-top:14px">
+        <div><label for="vPlaca">Placa</label><input id="vPlaca" placeholder="ABC1D23" style="text-transform:uppercase"></div>
+        <div><label for="vDesc">Descrição</label><input id="vDesc" placeholder="Ex.: Caminhão baú VW 24.280"></div>
+        <div><button class="btn" id="btAddVei">Adicionar</button></div>
+      </div>
+    </div>
+    <div class="tabela"><table>
+      <thead><tr><th>Placa</th><th>Descrição</th><th>Situação</th><th></th></tr></thead>
+      <tbody id="tbVeiculos"></tbody>
+    </table></div>
+  </section>
+
+  <!-- CELULAR -->
+  <section id="aba-celular" hidden>
+    <div class="painel">
+      <h2>Instalar o app no celular do motorista</h2>
+      <div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start">
+        <ol class="passos" style="flex:1;min-width:300px">
+          <li><b>Baixe o app:</b> leia o QR code ao lado com a câmera do celular (funciona no 4G ou em qualquer Wi-Fi) e abra o arquivo <i>IW8-Caminhao.apk</i>.
+            O Android vai pedir para <b>permitir instalar apps desta fonte</b>: permita e instale.</li>
+          <li><b>Entre:</b> abra o app <b>Caminhão IW8</b> e digite o <b>usuário</b> e o <b>PIN</b> cadastrados na aba “Acessos”.</li>
+          <li>Na primeira viagem, permita <b>Localização</b> e <b>Notificações</b>, e toque em <b>Liberar uso em segundo plano</b>.
+            Em Xiaomi, Motorola e Samsung, confira também em Configurações → Apps → Caminhão IW8 → Bateria → “Sem restrições”.</li>
+          <li><b>Atualizações:</b> quando sair uma versão nova, é só baixar pelo mesmo QR code e instalar por cima. As viagens não se perdem.</li>
+        </ol>
+        <div class="qr"><b>Baixar o app</b><div id="qrApk"></div><div class="sec-txt" id="txtApk"></div></div>
+      </div>
+    </div>
+    <div class="painel">
+      <h2>Como funciona no dia a dia</h2>
+      <ul class="passos">
+        <li>O motorista preenche origem, destino, KM inicial e carga e toca em <b>Iniciar viagem</b>. Pode bloquear o celular: o GPS continua gravando (aparece a notificação “Viagem em andamento”).</li>
+        <li>Com internet (4G ou Wi-Fi), o app envia a cada 2 minutos: a viagem aparece aqui quase ao vivo. Sem sinal, tudo fica guardado no celular e é enviado depois.</li>
+        <li>Na chegada ele informa o <b>KM final</b> e toca em <b>Encerrar viagem</b>.</li>
+        <li>Perdeu o celular ou o motorista saiu? Na aba “Acessos”, <b>desative</b> o acesso dele ou troque o PIN.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="aba-ajustes" hidden>
+    <div class="painel">
+      <h2>Regra das paradas</h2>
+      <p class="sec-txt">Conta como parada quando o caminhão fica pelo menos o tempo mínimo dentro do raio. Ao salvar, todas as viagens são recalculadas.</p>
+      <div class="form" style="grid-template-columns:1fr 1fr auto;align-items:end;max-width:560px;margin-top:12px">
+        <div><label for="cRaio">Raio (metros)</label><input id="cRaio"></div>
+        <div><label for="cMin">Tempo mínimo (minutos)</label><input id="cMin"></div>
+        <div><button class="btn" id="btCfg">Salvar</button></div>
+      </div>
+    </div>
+    <div class="painel">
+      <h2>Minha senha</h2>
+      <div class="form" style="grid-template-columns:1fr 1fr auto;align-items:end;max-width:560px">
+        <div><label for="sNova">Nova senha (mín. 10)</label><input type="password" id="sNova" autocomplete="new-password"></div>
+        <div><label for="sNova2">Repita a nova senha</label><input type="password" id="sNova2" autocomplete="new-password"></div>
+        <div><button class="btn" id="btSenha">Trocar</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- detalhe da viagem -->
+<div id="fundo"></div>
+<aside id="gaveta">
+  <div class="g-topo"><h2 id="gTitulo"></h2><span id="gBadge"></span><button class="x" id="gFechar" title="Fechar">×</button></div>
+  <div class="g-corpo">
+    <div class="painel">
+      <div class="form" id="gForm"></div>
+      <div class="acoes">
+        <button class="btn" id="gSalvar">Salvar alterações</button>
+        <span class="sec-txt" id="gObs"></span>
+        <span style="flex:1"></span>
+        <button class="btn perigo" id="gExcluir">Excluir viagem</button>
+      </div>
+    </div>
+    <div class="mini" id="gMini"></div>
+    <div id="mapa"></div>
+    <div class="tabela"><table>
+      <thead><tr><th>#</th><th>Local</th><th>Chegada</th><th>Saída</th><th class="num">Tempo parado</th><th></th></tr></thead>
+      <tbody id="gParadas"></tbody>
+    </table></div>
+    <p class="sec-txt" id="gRodape"></p>
+  </div>
+</aside>
+
+<div id="modal"><div class="caixa"><h3 id="mTitulo"></h3><div id="mCorpo"></div>
+  <div class="acoes" style="justify-content:flex-end"><button class="btn sec" id="mNao">Cancelar</button><button class="btn" id="mSim">OK</button></div>
+</div></div>
+<div id="toast"></div>
+
+<div id="login" hidden><div class="caixa">
+  <div class="marca">IW8 <b>CONSTRUMAQ</b></div>
+  <div id="lgEntrarBox">
+    <h2>Controle de Frota</h2>
+    <p class="sec-txt">Acesso do escritório.</p>
+    <input type="email" id="lgEmail" autocomplete="username" placeholder="E-mail">
+    <input type="password" id="lgSenha" autocomplete="current-password" placeholder="Senha">
+    <button class="btn" id="lgEntrar">Entrar</button>
+    <button class="link" id="lgIrPrimeiro">Primeiro acesso (tenho um código)</button>
+  </div>
+  <div id="lgPrimeiroBox" hidden>
+    <h2>Primeiro acesso</h2>
+    <p class="sec-txt">Use o código de uso único recebido para criar o primeiro acesso do escritório.</p>
+    <input id="paCodigo" placeholder="Código (ex.: 1A2B3C4D-5E6F7A8B)" autocomplete="off">
+    <input id="paNome" placeholder="Seu nome">
+    <input type="email" id="paEmail" placeholder="Seu e-mail" autocomplete="username">
+    <input type="password" id="paSenha" placeholder="Senha (mínimo 10 caracteres)" autocomplete="new-password">
+    <input type="password" id="paSenha2" placeholder="Repita a senha" autocomplete="new-password">
+    <button class="btn" id="paCriar">Criar acesso</button>
+    <button class="link" id="lgVoltar">Voltar</button>
+  </div>
+  <p class="erro-txt" id="lgErro"></p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
