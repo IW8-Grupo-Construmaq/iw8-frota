@@ -1,0 +1,130 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "iw8-frota/app/**"
+      - "iw8-frota/*.gradle.kts"
+      - "iw8-frota/gradle.properties"
+      - ".github/workflows/gerar-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gerar-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: iw8-frota
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Preparar chave de assinatura
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_PASSWORD" ]; then
+            base64 -d app/iw8-frota.jks.b64 > app/iw8-frota.jks
+            echo "Chave pronta."
+          else
+            echo "::warning::Segredo KEYSTORE_PASSWORD não cadastrado: o APK sai sem assinatura."
+          fi
+
+      - name: Compilar
+        id: compilar
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle --no-daemon assembleRelease 2>&1 | tee ../build.log
+
+      - name: Separar o APK
+        id: apk
+        run: |
+          mkdir -p ../saida
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk ../saida/IW8-Caminhao.apk
+            echo "assinado=sim" >> "$GITHUB_OUTPUT"
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk ../saida/IW8-Caminhao-SEM-ASSINATURA.apk
+            echo "assinado=nao" >> "$GITHUB_OUTPUT"
+          fi
+          ls -la ../saida
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IW8-Caminhao-apk
+          path: saida/*.apk
+
+      - name: Publicar para os motoristas
+        id: publicar
+        if: steps.apk.outputs.assinado == 'sim'
+        env:
+          APK_UPLOAD_TOKEN: ${{ secrets.APK_UPLOAD_TOKEN }}
+        run: |
+          if [ -z "$APK_UPLOAD_TOKEN" ]; then
+            echo "::warning::Segredo APK_UPLOAD_TOKEN não cadastrado: APK não publicado."
+            echo "resultado=sem token" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          codigo=$(curl -sS -o ../publicar.txt -w "%{http_code}" -X POST \
+            "https://apyoefoznnkztbqtjenr.supabase.co/functions/v1/publicar-apk" \
+            -H "x-upload-token: $APK_UPLOAD_TOKEN" \
+            -H "x-versao: 3.0.$((100 + GITHUB_RUN_NUMBER))" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @../saida/IW8-Caminhao.apk)
+          cat ../publicar.txt; echo
+          echo "resultado=HTTP $codigo $(cat ../publicar.txt)" >> "$GITHUB_OUTPUT"
+          [ "$codigo" = "200" ]
+
+      - name: Gravar RESULTADO.md
+        if: always()
+        working-directory: .
+        env:
+          COMPILOU: ${{ steps.compilar.outcome }}
+          ASSINADO: ${{ steps.apk.outputs.assinado }}
+          PUBLICOU: ${{ steps.publicar.outputs.resultado }}
+        run: |
+          {
+            echo "# Resultado da compilação #$GITHUB_RUN_NUMBER"
+            echo
+            echo "- Data: $(TZ=America/Sao_Paulo date '+%d/%m/%Y %H:%M')"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Compilou: ${COMPILOU:-não chegou a rodar}"
+            echo "- Assinado: ${ASSINADO:-?}"
+            echo "- Publicação: ${PUBLICOU:-não publicado}"
+            echo
+            echo "## Erros encontrados"
+            echo '```'
+            grep -E "^e: |error:|FAILURE|What went wrong" -A3 build.log 2>/dev/null | head -80 || true
+            echo '```'
+            echo
+            echo "## Final do registro"
+            echo '```'
+            tail -60 build.log 2>/dev/null || echo "(sem registro)"
+            echo '```'
+          } > /tmp/RESULTADO.md
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git fetch origin resultado-build 2>/dev/null || true
+          git switch --orphan resultado-tmp
+          cp /tmp/RESULTADO.md RESULTADO.md
+          git add RESULTADO.md
+          git commit -m "Resultado da compilação #$GITHUB_RUN_NUMBER"
+          git push -f origin HEAD:resultado-build
