@@ -1,0 +1,41 @@
+name: Publicar site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "iw8-frota/web/**"
+      - ".github/workflows/publicar-site.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: publicar-site
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: team_amgXmxRRUDny5TfJuXllMiEa
+      VERCEL_PROJECT_ID: prj_fAHUkZGVzjth9WEBcRHEJ6f67cie
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Conferir o token
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Cadastre o segredo VERCEL_TOKEN (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+
+      - name: Publicar na Vercel
+        working-directory: iw8-frota/web
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@latest deploy --prod --yes --token="$VERCEL_TOKEN"
