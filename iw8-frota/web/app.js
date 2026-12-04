@@ -103,6 +103,7 @@ function irPara(a) {
   window.scrollTo(0, 0);
   if (a === 'locais') { carregarLocais(); setTimeout(() => mapaLocal && mapaLocal.invalidateSize(), 50); }
   if (a === 'usuarios') carregarPessoas();
+  if (a === 'rotas') carregarRotas();
   if (a === 'veiculos') carregarVeiculos();
   if (a === 'celular') renderCelular();
   if (a === 'ajustes') { $('cRaio').value = fmtNum(cfg.raio_parada_m); $('cMin').value = fmtNum(cfg.parada_min_minutos); }
@@ -596,6 +597,232 @@ $('tbLocais').onclick = async e => {
     if (await modal('Este local está em uma rota', `<p><b>${esc(l.nome)}</b> faz parte de pelo menos uma rota, então não pode ser excluído.</p>
       <p class="sec-txt">Você pode <b>desativá-lo</b>: ele sai das listas de escolha, mas as rotas e as viagens antigas continuam com ele. Dá para reativar depois.</p>`, 'Desativar')) ativarLocal(l.id, false);
   }
+};
+
+// ---------- rotas ----------
+let rotas = [], rotaEdit = null, rSeq = [], mapaRota = null, rotaEstado = {};
+const kmTxt = m => (m / 1000) < 10 ? num(m / 1000, 1) + ' km' : num(m / 1000) + ' km';
+const durS = s => dur(s / 60);
+const nomeLocal = id => { const l = locais.find(x => x.id === id); return l ? l.nome : '(local apagado)'; };
+const ll = l => `${Number(l.lat).toFixed(6)},${Number(l.lon).toFixed(6)}`;
+// Link de rota do Google Maps: origem, destino e paradas no meio, de carro
+function linkGoogleRota(ids) {
+  const pts = ids.map(id => locais.find(x => x.id === id)).filter(Boolean);
+  if (pts.length < 2) return '';
+  const meio = pts.slice(1, -1).map(ll).join('|');
+  return 'https://www.google.com/maps/dir/?api=1&origin=' + ll(pts[0]) + '&destination=' + ll(pts[pts.length - 1]) +
+    (meio ? '&waypoints=' + encodeURIComponent(meio) : '') + '&travelmode=driving';
+}
+const AVISO_GM = n => `Esta rota tem ${n} paradas no meio do caminho. O Google Maps pode cortar algumas (o limite costuma ser 9).`;
+
+async function carregarRotas() {
+  try {
+    const [rs, rl, rv] = await Promise.all([
+      q(sb.from('rotas').select('*').order('nome')),
+      q(sb.from('rota_locais').select('rota_id,ordem,local_id').order('ordem')),
+      q(sb.from('rota_veiculos').select('rota_id,veiculo_id')),
+      carregarLocais(true), carregarVeiculos(true),
+    ]);
+    rs.forEach(r => {
+      r.locais = rl.filter(x => x.rota_id === r.id).sort((a, b) => a.ordem - b.ordem).map(x => x.local_id);
+      r.veiculos = rv.filter(x => x.rota_id === r.id).map(x => x.veiculo_id);
+    });
+    rotas = rs;
+  } catch (e) { return toast(e.message); }
+  renderRotas();
+}
+function celEstimativa(r) {
+  const st = rotaEstado[r.id];
+  if (st === 'calculando') return '<span class="sec-txt">Calculando…</span>';
+  if (r.duracao_s != null && r.distancia_m != null)
+    return `<span class="est"><b>≈ ${durS(r.duracao_s)} · ${kmTxt(r.distancia_m)}</b><small>estimativa</small></span>`;
+  return `<span class="sec-txt" ${st ? `title="${esc(st)}"` : ''}>sem estimativa</span>
+    <button class="btn sec peq" data-estimar="${esc(r.id)}" style="margin-left:6px">${st ? 'Calcular de novo' : 'Calcular'}</button>`;
+}
+function renderRotas() {
+  const inat = $('rInativas').checked, busca = $('rFiltro').value.trim().toLowerCase();
+  const lista = rotas.filter(r => (inat || r.ativo) &&
+    (!busca || [r.nome, ...r.locais.map(nomeLocal)].join(' ').toLowerCase().includes(busca)));
+  const ocultas = rotas.filter(r => !r.ativo).length;
+  $('rInativas').parentElement.lastChild.textContent = ` Mostrar inativas${ocultas ? ' (' + ocultas + ')' : ''}`;
+  $('tbRotas').innerHTML = lista.length ? lista.map(r => {
+    const placas = r.veiculos.map(nomeVeiculo).filter(Boolean).sort();
+    const gm = linkGoogleRota(r.locais);
+    return `<tr class="${r.ativo ? '' : 'inativo'}">
+      <td><b>${esc(r.nome)}</b>${r.observacoes ? `<div class="sec-txt">${esc(r.observacoes)}</div>` : ''}</td>
+      <td class="seqtd">${r.locais.map(id => esc(nomeLocal(id))).join('<span class="seta">→</span>')}</td>
+      <td>${celEstimativa(r)}</td>
+      <td>${placas.length ? esc(placas.join(', ')) : 'Todos'}</td>
+      <td>${r.ativo ? '<span class="badge ok">✓ Ativa</span>' : '<span class="badge esc">Inativa</span>'}</td>
+      <td style="text-align:right;white-space:nowrap">
+        <button class="btn sec peq" data-editar-rota="${esc(r.id)}">Editar</button>
+        ${gm ? `<a class="btn sec peq" href="${esc(gm)}" target="_blank" rel="noopener" data-gm="${r.locais.length - 2}">Google Maps</a>` : ''}
+        <button class="btn ${r.ativo ? 'perigo' : 'sec'} peq" data-ativar-rota="${esc(r.id)}" data-v="${r.ativo ? 0 : 1}">${r.ativo ? 'Desativar' : 'Reativar'}</button>
+      </td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="vazio">${rotas.length ? 'Nenhuma rota encontrada.' : 'Nenhuma rota cadastrada. Use “+ Nova rota”.'}</td></tr>`;
+}
+['rFiltro', 'rInativas'].forEach(id => $(id).addEventListener('input', renderRotas));
+
+// Estimativa de tempo e distância (função do servidor; grava na rota)
+async function estimarRota(id, avisar) {
+  rotaEstado[id] = 'calculando'; renderRotas();
+  try {
+    const r = await funcao('estimar-rota', { rota_id: id });
+    if (!r || r.erro) throw new Error(r && r.erro || 'Falha na estimativa.');
+    const rota = rotas.find(x => x.id === id);
+    if (rota) { rota.duracao_s = r.duracao_s; rota.distancia_m = r.distancia_m; rota.estimado_em = new Date().toISOString(); }
+    delete rotaEstado[id];
+    if (avisar) toast('Estimativa calculada.');
+  } catch (e) {
+    rotaEstado[id] = msgErro(e) || 'Falha na estimativa.';
+    toast('Sem estimativa: ' + rotaEstado[id]);
+  }
+  renderRotas();
+}
+
+$('tbRotas').onclick = async e => {
+  const be = e.target.closest('[data-editar-rota]'), ba = e.target.closest('[data-ativar-rota]'),
+    bx = e.target.closest('[data-estimar]'), gm = e.target.closest('[data-gm]');
+  if (gm && +gm.dataset.gm > 9) {
+    e.preventDefault();
+    if (await modal('Abrir no Google Maps', `<p>${esc(AVISO_GM(+gm.dataset.gm))}</p><p class="sec-txt">Confira se todas as paradas aparecem no Google Maps.</p>`, 'Abrir mesmo assim'))
+      window.open(gm.href, '_blank', 'noopener');
+    return;
+  }
+  if (bx) return estimarRota(bx.dataset.estimar, true);
+  if (be) { const r = rotas.find(x => x.id === be.dataset.editarRota); if (r) abrirFormRota(r); return; }
+  if (ba) {
+    const ativo = ba.dataset.v === '1';
+    if (!ativo && !await modal('Desativar rota?', '<p>Ela sai das listas de escolha (viagens programadas e app). As viagens já feitas continuam com ela. Dá para reativar depois.</p>', 'Desativar')) return;
+    try { await q(sb.from('rotas').update({ ativo }).eq('id', ba.dataset.ativarRota)); toast(ativo ? 'Rota reativada.' : 'Rota desativada.'); carregarRotas(); }
+    catch (err) { toast(err.message); }
+  }
+};
+
+// ----- formulário de rota -----
+function abrirFormRota(r) {
+  rotaEdit = r ? r.id : null;
+  rSeq = r ? r.locais.slice() : [];
+  $('rTitulo').textContent = r ? 'Editar rota' : 'Nova rota';
+  $('rNome').value = r ? r.nome : '';
+  $('rObs').value = r ? r.observacoes || '' : '';
+  const marc = new Set(r ? r.veiculos : []);
+  const vs = veiculos.filter(v => v.ativo || marc.has(v.id));
+  $('rVeiculos').innerHTML = vs.length ? vs.map(v => `<label><input type="checkbox" value="${esc(v.id)}" ${marc.has(v.id) ? 'checked' : ''}>
+      <b>${esc(v.placa)}</b><span>${esc(v.descricao)}${v.ativo ? '' : ' (fora de uso)'}</span></label>`).join('')
+    : '<p class="sec-txt" style="padding:10px 12px;margin:0;border-bottom:1px solid var(--border);border-right:1px solid var(--border)">Nenhum veículo cadastrado: a rota vale para todos.</p>';
+  $('rBuscaBox').hidden = true; $('rBusca').value = ''; $('rOpcoes').innerHTML = '';
+  $('rPainel').hidden = false; $('rNova').hidden = true;
+  renderSeq();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!rSeq.length) mostrarBuscaLocal(); else $('rNome').focus({ preventScroll: true });
+}
+function fecharFormRota() {
+  rotaEdit = null; rSeq = [];
+  $('rPainel').hidden = true; $('rNova').hidden = false;
+  if (mapaRota) { mapaRota.remove(); mapaRota = null; }
+}
+$('rNova').onclick = () => abrirFormRota(null);
+$('rCancelar').onclick = fecharFormRota;
+
+function renderSeq() {
+  const n = rSeq.length;
+  $('rSeq').innerHTML = rSeq.map((id, i) => {
+    const l = locais.find(x => x.id === id);
+    const tipo = i === 0 ? 'origem' : i === n - 1 ? 'destino' : 'parada';
+    return `<li><span class="marc">${i + 1}</span>
+      <span class="nome">${esc(l ? l.nome : '(local apagado)')}${l && l.ativo === false ? ' <span class="sec-txt">(inativo)</span>' : ''}</span>
+      <span class="tipo">${tipo}</span>
+      <button class="ico" data-mover="${i}" data-d="-1" title="Subir" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="ico" data-mover="${i}" data-d="1" title="Descer" aria-label="Descer" ${i === n - 1 ? 'disabled' : ''}>↓</button>
+      <button class="ico x" data-remover="${i}" title="Remover" aria-label="Remover">✕</button></li>`;
+  }).join('');
+  $('rDicaLocais').textContent = n === 0 ? 'Comece pela origem.' : n === 1 ? 'Adicione pelo menos mais um local (o destino).' : '';
+  const meio = Math.max(0, n - 2);
+  $('rAvisoGm').hidden = meio <= 9;
+  $('rAvisoGm').textContent = meio > 9 ? AVISO_GM(meio) : '';
+  desenharMapaRota();
+}
+$('rSeq').onclick = e => {
+  const bm = e.target.closest('[data-mover]'), br = e.target.closest('[data-remover]');
+  if (bm) { const i = +bm.dataset.mover, j = i + +bm.dataset.d; [rSeq[i], rSeq[j]] = [rSeq[j], rSeq[i]]; renderSeq(); }
+  if (br) { rSeq.splice(+br.dataset.remover, 1); renderSeq(); }
+};
+
+// busca de local para adicionar
+let opcaoFoco = 0;
+function mostrarBuscaLocal() {
+  $('rBuscaBox').hidden = false; $('rBusca').value = ''; filtrarOpcoes(); $('rBusca').focus({ preventScroll: true });
+}
+function filtrarOpcoes() {
+  const t = $('rBusca').value.trim().toLowerCase();
+  const ops = locais.filter(l => l.ativo !== false && (!t || l.nome.toLowerCase().includes(t))).slice(0, 40);
+  opcaoFoco = 0;
+  $('rOpcoes').innerHTML = ops.length ? ops.map((l, i) => `<button type="button" role="option" data-local="${esc(l.id)}" class="${i === 0 ? 'foco' : ''}">${esc(l.nome)}</button>`).join('')
+    : `<div class="vazio">${locais.length ? 'Nenhum local com esse nome.' : 'Nenhum local cadastrado. Cadastre na aba LOCAIS.'}</div>`;
+}
+function adicionarLocal(id) {
+  if (rSeq[rSeq.length - 1] === id) return toast('Esse local já é o último da lista.');
+  rSeq.push(id); renderSeq();
+  $('rBusca').value = ''; filtrarOpcoes(); $('rBusca').focus({ preventScroll: true });
+}
+$('rAddLocal').onclick = mostrarBuscaLocal;
+$('rBusca').addEventListener('input', filtrarOpcoes);
+$('rBusca').addEventListener('keydown', e => {
+  const bs = [...$('rOpcoes').querySelectorAll('button')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (!bs.length) return;
+    opcaoFoco = (opcaoFoco + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length;
+    bs.forEach((b, i) => b.classList.toggle('foco', i === opcaoFoco)); bs[opcaoFoco].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter') { e.preventDefault(); if (bs[opcaoFoco]) adicionarLocal(bs[opcaoFoco].dataset.local); }
+  else if (e.key === 'Escape') { e.stopPropagation(); $('rBuscaBox').hidden = true; }
+});
+$('rOpcoes').addEventListener('mousedown', e => e.preventDefault()); // não tira o foco da busca
+$('rOpcoes').onclick = e => { const b = e.target.closest('[data-local]'); if (b) adicionarLocal(b.dataset.local); };
+document.addEventListener('click', e => { if (!e.target.closest('#rBuscaBox, #rAddLocal') && $('rOpcoes').innerHTML) $('rOpcoes').innerHTML = ''; });
+$('rBusca').addEventListener('focus', filtrarOpcoes);
+
+function desenharMapaRota() {
+  const el = $('rMapa');
+  const pts = rSeq.map(id => locais.find(x => x.id === id)).filter(Boolean);
+  if (mapaRota) { mapaRota.remove(); mapaRota = null; }
+  if (!pts.length) { el.innerHTML = '<div class="mapa-off">Escolha os locais para ver a rota no mapa.</div>'; return; }
+  if (typeof L === 'undefined') { el.innerHTML = '<div class="mapa-off">Mapa indisponível no momento.</div>'; return; }
+  el.innerHTML = '';
+  mapaRota = L.map(el);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaRota);
+  const linha = pts.map(l => [l.lat, l.lon]);
+  if (linha.length > 1) L.polyline(linha, { color: '#141516', weight: 3, opacity: .8, dashArray: '6 6' }).addTo(mapaRota);
+  // numera cada parada da sequência; o mesmo local repetido ganha os dois números
+  const porLocal = new Map();
+  rSeq.forEach((id, i) => { if (!porLocal.has(id)) porLocal.set(id, []); porLocal.get(id).push(i + 1); });
+  porLocal.forEach((ns, id) => {
+    const l = locais.find(x => x.id === id); if (!l) return;
+    const txt = ns.join('/'), w = 14 + txt.length * 8;
+    L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', html: `<span class="marc" style="width:${w}px">${txt}</span>`, iconSize: [w, 22], iconAnchor: [w / 2, 11] }) })
+      .addTo(mapaRota).bindTooltip(esc(l.nome));
+  });
+  mapaRota.fitBounds(L.latLngBounds(linha).pad(0.15), { maxZoom: 15 });
+  setTimeout(() => mapaRota && mapaRota.invalidateSize(), 60);
+}
+
+$('rSalvar').onclick = async () => {
+  const nome = $('rNome').value.trim();
+  if (!nome) return toast('Informe o nome da rota.');
+  if (rSeq.length < 2) return toast('A rota precisa de pelo menos dois locais.');
+  const veics = [...$('rVeiculos').querySelectorAll('input:checked')].map(i => i.value);
+  const b = $('rSalvar'); b.disabled = true;
+  let id;
+  try {
+    id = await q(sb.rpc('salvar_rota', { p_id: rotaEdit, p_nome: nome, p_locais: rSeq, p_veiculos: veics, p_obs: $('rObs').value.trim() }));
+  } catch (e) { b.disabled = false; return toast(e.message); }
+  b.disabled = false;
+  toast('Rota salva.');
+  fecharFormRota();
+  await carregarRotas();
+  const r = rotas.find(x => x.id === id);
+  // estimativa só quando falta (rota nova ou locais mudaram: o banco zera a anterior)
+  if (r && r.duracao_s == null) estimarRota(id, false);
 };
 
 // ---------- usuários (motoristas e escritório) ----------
