@@ -44,12 +44,26 @@ const novoId = () => 'e' + [...crypto.getRandomValues(new Uint8Array(12))].map(b
 let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('vis'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('vis'), 3600); }
 function modal(titulo, corpoHtml, rotuloOk = 'OK', semCancelar = false) {
+  return dialogo(titulo, corpoHtml, rotuloOk, null, { semCancelar });
+}
+// Janela com formulário: com aoConfirmar, só fecha quando ele termina sem erro
+// (o erro aparece dentro da janela e o que foi digitado não se perde).
+function dialogo(titulo, corpoHtml, rotuloOk, aoConfirmar, op = {}) {
   return new Promise(res => {
+    const caixa = $('modal').querySelector('.caixa');
     $('mTitulo').textContent = titulo; $('mCorpo').innerHTML = corpoHtml; $('mSim').textContent = rotuloOk;
-    $('mNao').hidden = semCancelar;
-    $('modal').classList.add('vis');
-    const fim = v => { $('modal').classList.remove('vis'); res(v); };
-    $('mSim').onclick = () => fim(true); $('mNao').onclick = () => fim(false);
+    $('mNao').hidden = !!op.semCancelar; $('mErro').hidden = true; $('mSim').disabled = false;
+    caixa.classList.toggle('largo', !!op.largo);
+    $('modal').classList.add('vis'); caixa.scrollTop = 0;
+    const fim = v => { $('modal').classList.remove('vis'); caixa.classList.remove('largo'); res(v); };
+    $('mNao').onclick = () => fim(false);
+    $('mSim').onclick = async () => {
+      if (!aoConfirmar) return fim(true);
+      const b = $('mSim'); b.disabled = true; $('mErro').hidden = true;
+      try { const r = await aoConfirmar(); fim(r === undefined ? true : r); }
+      catch (e) { $('mErro').textContent = e.message; $('mErro').hidden = false; $('mErro').scrollIntoView({ block: 'nearest' }); }
+      finally { b.disabled = false; }
+    };
   });
 }
 // Traduz erros do banco para mensagens simples
@@ -104,6 +118,7 @@ function irPara(a) {
   if (a === 'locais') { carregarLocais(); setTimeout(() => mapaLocal && mapaLocal.invalidateSize(), 50); }
   if (a === 'usuarios') carregarPessoas();
   if (a === 'rotas') carregarRotas();
+  if (a === 'programadas') carregarProg();
   if (a === 'veiculos') carregarVeiculos();
   if (a === 'celular') renderCelular();
   if (a === 'ajustes') { $('cRaio').value = fmtNum(cfg.raio_parada_m); $('cMin').value = fmtNum(cfg.parada_min_minutos); }
@@ -172,14 +187,23 @@ $('instr').addEventListener('click', e => {
 });
 
 // ---------- lista de viagens ----------
-const COLS = 'id,motorista_id,motorista,veiculo_id,origem,destino,carga,notas,km_inicial,km_final,inicio,fim,status,fonte,rotulos,editado_escritorio,recebido_em,excluida_em,num_pontos,num_paradas,minutos_parado,distancia_gps_km';
+const COLS = 'id,motorista_id,motorista,veiculo_id,origem,destino,carga,notas,km_inicial,km_final,inicio,fim,status,fonte,rotulos,editado_escritorio,recebido_em,excluida_em,num_pontos,num_paradas,minutos_parado,distancia_gps_km,rota_id,programacao_id,itinerario,ida_volta,nfs';
+const nomeRota = id => { const r = id && rotas.find(x => x.id === id); return r ? r.nome : ''; };
+const nfsDe = v => Array.isArray(v.nfs) ? v.nfs : [];
+// "A → B → C" do itinerário (ou origem → destino nas viagens antigas), com "+ volta"
+function textoRoteiro(v) {
+  const it = Array.isArray(v.itinerario) ? v.itinerario : [];
+  const nomes = it.length >= 2 ? it.map(p => p.nome) : [v.origem, v.destino];
+  return nomes.map(n => esc(n || '?')).join(' → ') + (v.ida_volta ? ' <span class="sec-txt">+ volta</span>' : '');
+}
 function filtradas() {
   const de = $('fDe').value ? new Date($('fDe').value + 'T00:00').getTime() : -Infinity;
   const ate = $('fAte').value ? new Date($('fAte').value + 'T23:59:59').getTime() : Infinity;
   const mot = $('fMot').value, vei = $('fVei').value, q2 = $('fBusca').value.trim().toLowerCase(), excl = $('fExcl').checked;
   return viagens.filter(v => (excl ? !!v.excluida_em : !v.excluida_em) &&
     ms(v.inicio) >= de && ms(v.inicio) <= ate && (!mot || v.motorista === mot) && (!vei || v.veiculo_id === vei) &&
-    (!q2 || [v.origem, v.destino, v.carga, v.notas, v.motorista, nomeVeiculo(v.veiculo_id)].join(' ').toLowerCase().includes(q2)));
+    (!q2 || [v.origem, v.destino, v.carga, v.notas, v.motorista, nomeVeiculo(v.veiculo_id), nomeRota(v.rota_id), ...nfsDe(v),
+      ...(v.itinerario || []).map(p => p.nome)].join(' ').toLowerCase().includes(q2)));
 }
 function situacao(v) {
   if (v.excluida_em) return '<span class="badge del">✕ Excluída</span>';
@@ -203,7 +227,8 @@ function renderLista() {
     const k = kmRodados(v);
     return `<tr class="clic" data-id="${esc(v.id)}">
       <td>${dataHora(v.inicio)}</td><td>${esc(v.motorista)}</td><td>${esc(nomeVeiculo(v.veiculo_id))}</td>
-      <td><b>${esc(v.origem)}</b> → <b>${esc(v.destino)}</b></td><td>${esc(v.carga)}</td>
+      <td><b>${textoRoteiro(v)}</b>${v.rota_id || v.programacao_id ? `<span class="linha2">${v.rota_id ? `<span class="sec-txt">Rota: ${esc(nomeRota(v.rota_id) || '—')}</span> ` : ''}${v.programacao_id ? '<span class="badge ok">Programada</span>' : ''}</span>` : ''}</td>
+      <td>${nfsDe(v).length ? esc(nfsDe(v).join(', ')) : v.carga ? `<span class="sec-txt" title="Carga (campo antigo)">${esc(v.carga)}</span>` : ''}</td>
       <td class="num">${k == null ? '<span class="sec-txt">—</span>' : num(k)}</td>
       <td class="num">${dur(duracaoMin(v))}</td>
       <td class="num">${v.num_pontos ? dur(v.minutos_parado) : '<span class="sec-txt">sem GPS</span>'}</td>
@@ -224,7 +249,13 @@ async function carregar() {
     });
     renderLista();
   } catch (e) { $('rodape').textContent = 'Não consegui ler os dados: ' + e.message; }
+  contarProgramadas();
 }
+async function contarProgramadas() {
+  const { count, error } = await sb.from('programacoes').select('id', { count: 'exact', head: true }).eq('status', 'aberta');
+  $('kProg').textContent = error ? '—' : num(count || 0);
+}
+$('kProgBt').onclick = () => { $('pStatus').value = 'aberta'; $('pDe').value = $('pAte').value = ''; irPara('programadas'); };
 $('fDe').addEventListener('change', carregar);
 
 // ---------- paradas ----------
@@ -320,9 +351,23 @@ async function abrir(id, atualizando) {
       <td style="white-space:nowrap"><a class="btn sec peq" href="${mapsLink(p.lat, p.lon)}" target="_blank" rel="noopener">Google Maps</a>
         <button class="btn sec peq" data-salvar-local="${i}">Salvar como local</button></td></tr>`).join('')
     : `<tr><td colspan="6" class="vazio">${v.num_pontos ? 'Nenhuma parada de ' + num(cfg.parada_min_minutos) + ' min ou mais.' : 'Viagem sem trajeto de GPS.'}</td></tr>`;
+  renderRoteiroViagem(v);
   $('gRodape').textContent = (v.num_pontos ? `${num(v.num_pontos)} pontos de GPS · último envio do celular em ${dataHora(v.recebido_em)}.` : '') +
     (v.status !== 'concluida' && !v.excluida_em ? ' Viagem em andamento: esta tela se atualiza a cada 30 s.' : '');
   desenharMapa(v, atualizando);
+}
+function renderRoteiroViagem(v) {
+  const it = Array.isArray(v.itinerario) ? v.itinerario : [], nfs = nfsDe(v);
+  const el = $('gRoteiro');
+  el.hidden = !it.length && !nfs.length && !v.rota_id && !v.programacao_id;
+  if (el.hidden) return;
+  const info = [v.rota_id ? `Rota: <b>${esc(nomeRota(v.rota_id) || '—')}</b>` : '', v.programacao_id ? '<span class="badge ok">Programada</span>' : '',
+    v.ida_volta ? '<span class="badge esc">Ida e volta</span>' : ''].filter(Boolean).join(' &nbsp; ');
+  el.innerHTML = `<h3 style="margin:0 0 6px;font-size:18px">Roteiro planejado</h3>
+    ${info ? `<p class="sec-txt" style="margin:0 0 4px">${info}</p>` : ''}
+    ${it.length ? `<ol class="roteiro-lista">${it.map((p, i) => `<li><span class="marc cinza">${i + 1}</span>${esc(p.nome)}${p.local_id ? '' : '<span class="digitado">digitado</span>'}</li>`).join('')}
+      ${v.ida_volta ? `<li><span class="marc cinza">↩</span>Volta para ${esc(it[0].nome)}</li>` : ''}</ol>` : '<p class="sec-txt">Sem roteiro planejado.</p>'}
+    <p style="margin:12px 0 0"><span class="rot-campo" style="display:inline;margin-right:8px">NFs</span>${nfs.length ? nfs.map(n => `<span class="etq" style="padding-right:8px">${esc(n)}</span>`).join(' ') : '<span class="sec-txt">nenhuma</span>'}</p>`;
 }
 function fechar() { document.body.classList.remove('aberta'); aberta = null; }
 $('gFechar').onclick = fechar; $('fundo').onclick = fechar;
@@ -339,14 +384,27 @@ function desenharMapa(v, manterVista) {
   const vista = manterVista && mapa ? { c: mapa.getCenter(), z: mapa.getZoom() } : null;
   if (mapa) { mapa.remove(); mapa = null; }
   el.innerHTML = '';
-  if (!v.pontos.length) { el.innerHTML = '<div class="mapa-off">Sem trajeto de GPS nesta viagem.</div>'; return; }
+  const plano = (Array.isArray(v.itinerario) ? v.itinerario : []).map((p, i) => ({ ...p, n: i + 1 })).filter(p => p.lat != null && p.lon != null);
+  if (!v.pontos.length && !plano.length) { el.innerHTML = '<div class="mapa-off">Sem trajeto de GPS nesta viagem.</div>'; return; }
   if (typeof L === 'undefined') { el.innerHTML = '<div class="mapa-off">Mapa indisponível no momento. As paradas abaixo continuam valendo — use os links do Google Maps.</div>'; return; }
   mapa = L.map(el);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+  // roteiro planejado: alfinetes numerados e linha reta, em cinza
+  const area = plano.map(p => [p.lat, p.lon]);
+  if (plano.length > 1) L.polyline(area, { color: '#6E7377', weight: 2, opacity: .9, dashArray: '4 6' }).addTo(mapa);
+  plano.forEach(p => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<span class="marc cinza">${p.n}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
+    .addTo(mapa).bindTooltip('Planejado ' + p.n + ': ' + esc(p.nome)));
+  if (!v.pontos.length) {
+    mapa.fitBounds(L.latLngBounds(area).pad(.2), { maxZoom: 15 });
+    setTimeout(() => mapa && mapa.invalidateSize(), 250);
+    return;
+  }
+  // trajeto do GPS em laranja
   const bons = v.pontos.filter(p => p.acc <= 100);
   const linha = (bons.length ? bons : v.pontos).map(p => [p.lat, p.lon]);
   const cor = getComputedStyle(document.documentElement).getPropertyValue('--laranja').trim() || '#f25c05';
-  const pl = L.polyline(linha, { color: cor, weight: 4, opacity: .9 }).addTo(mapa);
+  L.polyline(linha, { color: cor, weight: 4, opacity: .9 }).addTo(mapa);
+  area.push(...linha);
   const ini = v.pontos[0], fim = v.pontos[v.pontos.length - 1];
   L.circleMarker([ini.lat, ini.lon], { radius: 7, color: '#F2F1EE', weight: 2, fillColor: '#141516', fillOpacity: 1 }).addTo(mapa).bindTooltip('Início ' + hora(ini.t));
   L.circleMarker([fim.lat, fim.lon], { radius: 7, color: '#F2F1EE', weight: 2, fillColor: '#6E7377', fillOpacity: 1 }).addTo(mapa).bindTooltip((v.status === 'concluida' ? 'Fim ' : 'Última posição ') + hora(fim.t));
@@ -354,7 +412,7 @@ function desenharMapa(v, manterVista) {
     L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<span class="marc">${i + 1}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
       .addTo(mapa).bindPopup(`<b>${esc(p.local || 'Parada ' + (i + 1))}</b><br>${hora(p.inicio)} – ${p.em_andamento ? 'agora' : hora(p.fim)}<br>Parado: <b>${dur(p.minutos)}</b>`);
   });
-  if (vista) mapa.setView(vista.c, vista.z); else mapa.fitBounds(pl.getBounds(), { padding: [24, 24], maxZoom: 16 });
+  if (vista) mapa.setView(vista.c, vista.z); else mapa.fitBounds(L.latLngBounds(area), { padding: [24, 24], maxZoom: 16 });
   setTimeout(() => mapa && mapa.invalidateSize(), 250);
 }
 
@@ -397,19 +455,315 @@ $('gParadas').addEventListener('click', async e => {
   try { await q(sb.from('locais').insert({ nome, lat: p.lat, lon: p.lon, raio })); toast('Local salvo.'); await carregarLocais(true); abrir(aberta.id); } catch (e) { toast(e.message); }
 });
 
+// ---------- peças de formulário: NFs, roteiro, motorista e veículo ----------
+// NFs em etiquetas: Enter ou vírgula cria uma etiqueta; Backspace apaga a última
+function montarEtiquetas(box, iniciais = []) {
+  const lista = [...iniciais];
+  const inp = document.createElement('input');
+  inp.placeholder = 'Nº da NF e Enter'; inp.setAttribute('aria-label', 'Número da nota fiscal'); inp.inputMode = 'numeric';
+  const render = () => {
+    box.querySelectorAll('.etq').forEach(e => e.remove());
+    lista.forEach((v, i) => {
+      const e = document.createElement('span'); e.className = 'etq';
+      e.innerHTML = `${esc(v)}<button type="button" data-i="${i}" aria-label="Remover NF ${esc(v)}">✕</button>`;
+      box.insertBefore(e, inp);
+    });
+  };
+  const add = txt => { txt.split(/[,;\n]/).map(x => x.trim()).filter(Boolean).forEach(x => { if (!lista.includes(x)) lista.push(x); }); inp.value = ''; render(); };
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(inp.value); }
+    else if (e.key === 'Backspace' && !inp.value && lista.length) { lista.pop(); render(); }
+  });
+  inp.addEventListener('input', () => { if (/[,;\n]/.test(inp.value)) add(inp.value); });
+  inp.addEventListener('blur', () => add(inp.value));
+  box.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { lista.splice(+b.dataset.i, 1); render(); } else inp.focus(); });
+  box.appendChild(inp); render();
+  return { valores: () => { add(inp.value); return lista.slice(); } };
+}
+
+const pontoDeLocal = l => ({ local_id: l.id, nome: l.nome, lat: Number(l.lat), lon: Number(l.lon) });
+// Editor de roteiro: começar de uma rota (cópia) ou montar com locais; aceita local digitado.
+function montarRoteiro(raiz, { pontos = [], rotaId = null, idaVolta = false } = {}) {
+  let seq = pontos.map(p => ({ ...p })), rota = rotaId, foco = 0;
+  const rotasAtivas = rotas.filter(r => r.ativo || r.id === rotaId);
+  raiz.innerHTML = `<div class="grade-form">
+    <div class="l2"><label class="rot-campo">Usar uma rota cadastrada</label>
+      <select class="rt-rota" aria-label="Rota"><option value="">— Montar o roteiro aqui —</option>${rotasAtivas.map(r => `<option value="${esc(r.id)}">${esc(r.nome)}</option>`).join('')}</select></div>
+    <div class="l2"><p class="dica rt-info" style="margin-top:22px"></p></div>
+    <div class="l4"><span class="rot-campo">Pontos em ordem (origem, paradas, destino)</span>
+      <ol class="seq rt-seq"></ol>
+      <div class="busca-local"><input class="rt-busca" placeholder="Buscar local cadastrado ou digitar um nome" autocomplete="off" aria-label="Adicionar ponto"><div class="opcoes rt-opcoes" role="listbox"></div></div>
+      <p class="dica rt-dica" style="margin-top:-4px"></p></div>
+    <div class="l4"><label class="chk"><input type="checkbox" class="rt-iv"> Ida e volta</label><p class="dica rt-ivdica" style="margin:2px 0 0"></p></div>
+  </div>`;
+  const $r = c => raiz.querySelector(c);
+  const selRota = $r('.rt-rota'), busca = $r('.rt-busca'), ops = $r('.rt-opcoes'), iv = $r('.rt-iv');
+  iv.checked = !!idaVolta;
+  if (rota && rotasAtivas.some(r => r.id === rota)) selRota.value = rota; else rota = null;
+  const render = () => {
+    const n = seq.length;
+    $r('.rt-seq').innerHTML = seq.map((p, i) => `<li><span class="marc">${i + 1}</span>
+      <span class="nome">${esc(p.nome)}${p.local_id ? '' : '<span class="digitado">digitado</span>'}</span>
+      <span class="tipo">${i === 0 ? 'origem' : i === n - 1 ? 'destino' : 'parada'}</span>
+      <button type="button" class="ico" data-m="${i}" data-d="-1" title="Subir" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" class="ico" data-m="${i}" data-d="1" title="Descer" aria-label="Descer" ${i === n - 1 ? 'disabled' : ''}>↓</button>
+      <button type="button" class="ico x" data-x="${i}" title="Remover" aria-label="Remover">✕</button></li>`).join('');
+    $r('.rt-dica').textContent = n === 0 ? 'Comece pela origem.' : n === 1 ? 'Adicione pelo menos mais um ponto (o destino).' :
+      seq.some(p => !p.local_id) ? 'Pontos digitados não têm posição no mapa. Se puder, cadastre-os na aba LOCAIS.' : '';
+    iv.disabled = n !== 2;
+    if (n !== 2) iv.checked = false;
+    $r('.rt-ivdica').textContent = n === 2 ? 'O caminhão volta ao ponto de origem. O KM final cobre os dois trechos.' : 'Só com exatamente 2 pontos (origem e destino).';
+    const r = rota && rotas.find(x => x.id === rota);
+    $r('.rt-info').innerHTML = r ? `Cópia da rota <b>${esc(r.nome)}</b>. Veículos autorizados: ${r.veiculos.length ? esc(r.veiculos.map(nomeVeiculo).join(', ')) : 'todos'}.` : '';
+  };
+  const mudouSeq = () => {
+    if (rota) { rota = null; selRota.value = ''; toast('Roteiro alterado: deixa de seguir a rota.'); }
+    render();
+  };
+  selRota.onchange = () => {
+    rota = selRota.value || null;
+    const r = rota && rotas.find(x => x.id === rota);
+    if (r) seq = r.locais.map(id => locais.find(l => l.id === id)).filter(Boolean).map(pontoDeLocal);
+    render();
+  };
+  const filtrar = () => {
+    const t = busca.value.trim(), tl = t.toLowerCase();
+    const lista = locais.filter(l => l.ativo !== false && (!tl || l.nome.toLowerCase().includes(tl))).slice(0, 30);
+    const exato = lista.some(l => l.nome.toLowerCase() === tl);
+    foco = 0;
+    ops.innerHTML = lista.map(l => `<button type="button" role="option" data-l="${esc(l.id)}">${esc(l.nome)}</button>`).join('') +
+      (t && !exato ? `<button type="button" role="option" class="livre" data-livre="1">Usar “${esc(t)}” (local não cadastrado)</button>` : '');
+    const bs = ops.querySelectorAll('button'); if (bs[0]) bs[0].classList.add('foco');
+  };
+  const adicionar = b => {
+    let p;
+    if (b.dataset.livre) p = { local_id: null, nome: busca.value.trim().slice(0, 120), lat: null, lon: null };
+    else { const l = locais.find(x => x.id === b.dataset.l); if (!l) return; p = pontoDeLocal(l); }
+    const ult = seq[seq.length - 1];
+    if (ult && ((p.local_id && ult.local_id === p.local_id) || (!p.local_id && ult.nome === p.nome))) return toast('Esse ponto já é o último da lista.');
+    seq.push(p); busca.value = ''; ops.innerHTML = ''; mudouSeq(); // fecha a lista; reabre ao digitar ou clicar
+  };
+  busca.addEventListener('click', filtrar);
+  busca.addEventListener('input', filtrar);
+  busca.addEventListener('blur', () => setTimeout(() => { ops.innerHTML = ''; }, 120));
+  busca.addEventListener('keydown', e => {
+    const bs = [...ops.querySelectorAll('button')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (!bs.length) return filtrar();
+      foco = (foco + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length;
+      bs.forEach((b, i) => b.classList.toggle('foco', i === foco)); bs[foco].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') { e.preventDefault(); if (bs[foco]) adicionar(bs[foco]); else filtrar(); }
+    else if (e.key === 'Escape' && ops.innerHTML) { e.stopPropagation(); ops.innerHTML = ''; }
+  });
+  ops.addEventListener('mousedown', e => e.preventDefault());
+  ops.addEventListener('click', e => { const b = e.target.closest('button'); if (b) adicionar(b); });
+  $r('.rt-seq').addEventListener('click', e => {
+    const bm = e.target.closest('[data-m]'), bx = e.target.closest('[data-x]');
+    if (bm) { const i = +bm.dataset.m, j = i + +bm.dataset.d; [seq[i], seq[j]] = [seq[j], seq[i]]; mudouSeq(); }
+    if (bx) { seq.splice(+bx.dataset.x, 1); mudouSeq(); }
+  });
+  render();
+  return {
+    pontos: () => seq.map(p => ({ local_id: p.local_id || null, nome: p.nome, lat: p.lat ?? null, lon: p.lon ?? null })),
+    rotaId: () => rota,
+    idaVolta: () => iv.checked && seq.length === 2,
+    soCadastrados: () => seq.length >= 2 && seq.every(p => p.local_id),
+    aoMudar: f => { selRota.addEventListener('change', f); raiz.addEventListener('click', () => setTimeout(f, 0)); busca.addEventListener('keydown', () => setTimeout(f, 0)); },
+  };
+}
+const motoristasLista = sel => pessoas.filter(p => p.papel === 'motorista' && (p.ativo || p.id === sel));
+function opcoesMotorista(sel) {
+  return '<option value="">— Nenhum (qualquer motorista do veículo) —</option>' +
+    motoristasLista(sel).map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.nome)}${p.ativo ? '' : ' (desativado)'}</option>`).join('');
+}
+// Veículos do motorista primeiro (associação muitos-para-muitos), depois os outros
+function opcoesVeiculo(motoristaId, sel, vazio = '— Nenhum —') {
+  const assoc = new Set(motoristaId ? veiculosDe(motoristaId) : []);
+  const vs = veiculos.filter(v => v.ativo || v.id === sel);
+  const op = v => `<option value="${esc(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(v.placa)} · ${esc(v.descricao)}</option>`;
+  const a = vs.filter(v => assoc.has(v.id)), o = vs.filter(v => !assoc.has(v.id));
+  return `<option value="">${vazio}</option>` + (a.length
+    ? `<optgroup label="Veículos deste motorista">${a.map(op).join('')}</optgroup><optgroup label="Outros veículos">${o.map(op).join('')}</optgroup>`
+    : o.map(op).join(''));
+}
+function erroProgramacao(m) {
+  if (/programacao_destinatario/.test(m)) return 'Escolha um motorista ou um veículo.';
+  if (/programacao_pontos/.test(m)) return 'O roteiro precisa de pelo menos dois pontos.';
+  if (/ida_volta/.test(m)) return 'Ida e volta só com exatamente dois pontos.';
+  if (/não está autorizado/i.test(m)) return m + ' Escolha outro veículo, monte o roteiro sem a rota, ou libere o veículo na aba ROTAS.';
+  return m;
+}
+
 // ---------- nova viagem (lançamento manual) ----------
 $('btNovo').onclick = async () => {
-  const agora = new Date().toISOString();
-  const ok = await modal('Nova viagem (lançamento manual, sem GPS)', `<div class="form">${formHtml({ inicio: agora, fim: agora, status: 'concluida' }, 'n_')}</div>
-    <p class="sec-txt">Viagens com GPS são criadas pelo motorista no app.</p>`, 'Salvar');
-  if (!ok) return;
-  let d;
-  try { d = lerForm('n_', null); } catch (e) { return toast(e.message); }
-  if (!d.origem || !d.destino) return toast('Informe origem e destino.');
-  if (!d.inicio) return toast('Informe o início.');
-  const reg = { ...d, id: novoId(), fonte: 'escritorio' };
-  try { await q(sb.from('viagens').insert(reg)); toast('Viagem lançada.'); await carregar(); abrir(reg.id); } catch (e) { toast(e.message); }
+  const agora = paraInputDH(new Date().toISOString());
+  const p = dialogo('Nova viagem (lançamento manual, sem GPS)', `<div class="grade-form">
+      <div class="l2"><label for="nvMot">Motorista</label><input id="nvMot" list="nvMotLista" placeholder="Nome do motorista" autocomplete="off">
+        <datalist id="nvMotLista">${motoristasLista().map(m => `<option value="${esc(m.nome)}">`).join('')}</datalist></div>
+      <div class="l2"><label for="nvVei">Veículo</label><select id="nvVei">${opcoesVeiculo(null, '')}</select></div>
+      <div class="secao-form"><h4>Roteiro</h4></div>
+      <div class="l4" id="nvRoteiro"></div>
+      <div class="l4"><label class="chk"><input type="checkbox" id="nvSalvarRota"> Salvar este roteiro como rota</label>
+        <input id="nvNomeRota" placeholder="Nome da nova rota" hidden style="margin-top:8px"><p class="dica" id="nvRotaDica" style="margin:4px 0 0"></p></div>
+      <div class="secao-form"><h4>Quilometragem e horários</h4></div>
+      <div><label for="nvKmI">KM inicial</label><input id="nvKmI" class="mono" inputmode="decimal"></div>
+      <div><label for="nvKmF">KM final</label><input id="nvKmF" class="mono" inputmode="decimal"></div>
+      <div><label for="nvIni">Início</label><input id="nvIni" type="datetime-local" value="${agora}"></div>
+      <div><label for="nvFim">Fim</label><input id="nvFim" type="datetime-local" value="${agora}"></div>
+      <div class="secao-form"><h4>Notas fiscais e observações</h4></div>
+      <div class="l4"><label class="rot-campo">NFs (Enter ou vírgula separa)</label><div class="etiquetas" id="nvNfs"></div></div>
+      <div class="l4"><label for="nvObs">Observações</label><textarea id="nvObs" rows="2"></textarea></div>
+    </div><p class="sec-txt">Viagens com GPS são criadas pelo motorista no app.</p>`, 'Salvar viagem', salvar, { largo: true });
+  const rt = montarRoteiro($('nvRoteiro'));
+  const nfs = montarEtiquetas($('nvNfs'));
+  const motPorNome = () => motoristasLista().find(m => m.nome.toLowerCase() === $('nvMot').value.trim().toLowerCase());
+  $('nvMot').addEventListener('change', () => { const m = motPorNome(), sel = $('nvVei').value; $('nvVei').innerHTML = opcoesVeiculo(m && m.id, sel); });
+  const atualizarSalvarRota = () => {
+    const pode = !rt.rotaId() && rt.soCadastrados();
+    $('nvSalvarRota').disabled = !pode;
+    if (!pode) $('nvSalvarRota').checked = false;
+    $('nvNomeRota').hidden = !$('nvSalvarRota').checked;
+    $('nvRotaDica').textContent = rt.rotaId() ? 'O roteiro já é uma rota cadastrada.' : !pode && rt.pontos().length >= 2 ? 'Só dá para salvar como rota quando todos os pontos são locais cadastrados.' : '';
+  };
+  rt.aoMudar(atualizarSalvarRota);
+  $('nvSalvarRota').addEventListener('change', () => { atualizarSalvarRota(); if ($('nvSalvarRota').checked) { const ps = rt.pontos(); $('nvNomeRota').value ||= ps[0].nome + ' → ' + ps[ps.length - 1].nome; $('nvNomeRota').focus(); } });
+  atualizarSalvarRota();
+  let novoId_ = null;
+  async function salvar() {
+    const pts = rt.pontos();
+    if (pts.length < 2) throw new Error('Monte o roteiro com pelo menos dois pontos (origem e destino).');
+    const kmI = lerNum($('nvKmI').value), kmF = lerNum($('nvKmF').value);
+    if (kmI == null || kmF == null) throw new Error('KM inicial e KM final são obrigatórios.');
+    if (isNaN(kmI) || isNaN(kmF)) throw new Error('KM inválido: use só números.');
+    if (kmF < kmI) throw new Error('O KM final não pode ser menor que o KM inicial.');
+    const ini = deInputDH($('nvIni').value), fim = deInputDH($('nvFim').value);
+    if (!ini || !fim) throw new Error('Informe início e fim.');
+    if (ms(fim) < ms(ini)) throw new Error('O fim não pode ser antes do início.');
+    const nomeMot = $('nvMot').value.trim(), m = motPorNome();
+    let rotaId = rt.rotaId();
+    if ($('nvSalvarRota').checked) {
+      const nomeRota = $('nvNomeRota').value.trim();
+      if (!nomeRota) throw new Error('Informe o nome da nova rota.');
+      rotaId = await q(sb.rpc('salvar_rota', { p_id: null, p_nome: nomeRota, p_locais: pts.map(x => x.local_id), p_veiculos: [], p_obs: '' }));
+      $('nvSalvarRota').checked = false; $('nvSalvarRota').disabled = true; // não cria de novo se a viagem falhar
+      funcao('estimar-rota', { rota_id: rotaId }).catch(() => {}).finally(() => carregarRotas(true));
+    }
+    const reg = {
+      id: novoId(), fonte: 'escritorio', status: 'concluida',
+      motorista: m ? m.nome : nomeMot, motorista_id: m ? m.id : null, veiculo_id: $('nvVei').value || null,
+      origem: pts[0].nome, destino: pts[pts.length - 1].nome, itinerario: pts, ida_volta: rt.idaVolta(), rota_id: rotaId,
+      nfs: nfs.valores(), notas: $('nvObs').value.trim(), km_inicial: kmI, km_final: kmF, inicio: ini, fim,
+    };
+    await q(sb.from('viagens').insert(reg));
+    novoId_ = reg.id;
+  }
+  if (!await p) return;
+  toast('Viagem lançada.');
+  await carregar(); abrir(novoId_);
 };
+
+// ---------- viagens programadas ----------
+let programacoes = [];
+const hojeTxt = () => paraInputData(new Date());
+const dataBr = d => d ? d.split('-').reverse().join('/') : '';
+const atrasada = pr => pr.status === 'aberta' && pr.data < hojeTxt();
+function badgeProg(pr) {
+  const b = { aberta: '<span class="badge ok">Aberta</span>', em_andamento: '<span class="badge and">● Em andamento</span>',
+    concluida: '<span class="badge ok">✓ Concluída</span>', cancelada: '<span class="badge del">✕ Cancelada</span>' }[pr.status] || esc(pr.status);
+  return b + (atrasada(pr) ? ' <span class="badge atr">Atrasada</span>' : '');
+}
+async function carregarProg() {
+  const st = $('pStatus').value, de = $('pDe').value, ate = $('pAte').value;
+  try {
+    programacoes = await todas(() => {
+      let r = sb.from('programacoes').select('*').order('data', { ascending: st === 'aberta' || st === 'em_andamento' }).order('hora', { ascending: true, nullsFirst: true });
+      if (st) r = r.eq('status', st);
+      if (de) r = r.gte('data', de);
+      if (ate) r = r.lte('data', ate);
+      return r;
+    });
+  } catch (e) { return toast(e.message); }
+  renderProg();
+}
+function renderProg() {
+  const t = $('pBusca').value.trim().toLowerCase(), hoje = hojeTxt();
+  const nomePessoa = id => { const p = pessoas.find(x => x.id === id); return p ? p.nome : ''; };
+  const lista = programacoes.filter(pr => !t || [nomeRota(pr.rota_id), nomePessoa(pr.motorista_id), nomeVeiculo(pr.veiculo_id), pr.observacoes,
+    ...(pr.nfs || []), ...(pr.itinerario || []).map(x => x.nome)].join(' ').toLowerCase().includes(t));
+  $('tbProg').innerHTML = lista.length ? lista.map(pr => {
+    const quando = `<b>${dataBr(pr.data)}</b>${pr.hora ? ' ' + pr.hora.slice(0, 5) : ''}` +
+      (pr.data === hoje ? '<span class="linha2 sec-txt">hoje</span>' : atrasada(pr) ? '<span class="linha2 sec-txt">data passada</span>' : '');
+    const quem = [pr.motorista_id ? esc(nomePessoa(pr.motorista_id) || '(motorista)') : '<span class="sec-txt">Qualquer motorista do veículo</span>',
+      pr.veiculo_id ? `<b>${esc(nomeVeiculo(pr.veiculo_id))}</b>` : ''].filter(Boolean).join('<br>');
+    return `<tr class="${pr.status === 'cancelada' ? 'inativo' : ''}">
+      <td style="white-space:nowrap">${quando}</td>
+      <td>${pr.rota_id ? `<b>${esc(nomeRota(pr.rota_id) || 'Rota')}</b><span class="linha2 sec-txt">` : '<span>'}${textoRoteiro(pr)}</span>
+        ${pr.observacoes ? `<span class="linha2 sec-txt">${esc(pr.observacoes)}</span>` : ''}</td>
+      <td>${quem}</td>
+      <td>${(pr.nfs || []).length ? esc(pr.nfs.join(', ')) : '<span class="sec-txt">—</span>'}</td>
+      <td style="white-space:nowrap">${badgeProg(pr)}</td>
+      <td style="text-align:right;white-space:nowrap">
+        ${pr.status === 'aberta' ? `<button class="btn sec peq" data-pedit="${esc(pr.id)}">Editar</button> <button class="btn perigo peq" data-pcanc="${esc(pr.id)}">Cancelar</button>` : ''}
+        ${pr.viagem_id ? `<button class="btn sec peq" data-pver="${esc(pr.viagem_id)}">Ver viagem</button>` : ''}</td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="vazio">Nenhuma viagem programada com esses filtros.</td></tr>';
+}
+['pStatus', 'pDe', 'pAte'].forEach(id => $(id).addEventListener('change', carregarProg));
+$('pBusca').addEventListener('input', renderProg);
+$('tbProg').onclick = async e => {
+  const be = e.target.closest('[data-pedit]'), bc = e.target.closest('[data-pcanc]'), bv = e.target.closest('[data-pver]');
+  if (bv) { irPara('viagens'); return abrir(bv.dataset.pver); }
+  if (be) { const pr = programacoes.find(x => x.id === be.dataset.pedit); if (pr) formProgramacao(pr); return; }
+  if (bc) {
+    const pr = programacoes.find(x => x.id === bc.dataset.pcanc); if (!pr) return;
+    if (!await modal('Cancelar programação?', `<p>${dataBr(pr.data)} · ${textoRoteiro(pr)}</p><p class="sec-txt">Ela some do app dos motoristas. Fica na lista como CANCELADA.</p>`, 'Cancelar programação')) return;
+    try {
+      const r = await q(sb.from('programacoes').update({ status: 'cancelada' }).eq('id', pr.id).eq('status', 'aberta').select('id'));
+      toast(r && r.length ? 'Programação cancelada.' : 'Não deu: ela já foi iniciada por um motorista.');
+      carregarProg(); contarProgramadas();
+    } catch (err) { toast(err.message); }
+  }
+};
+$('btProgramar').onclick = () => formProgramacao(null);
+
+async function formProgramacao(pr) {
+  const ed = !!pr;
+  const p = dialogo(ed ? 'Editar viagem programada' : 'Programar viagem', `<div class="grade-form">
+      <div><label for="pfData">Data</label><input type="date" id="pfData" value="${ed ? pr.data : hojeTxt()}"></div>
+      <div><label for="pfHora">Hora (opcional)</label><input type="time" id="pfHora" value="${ed && pr.hora ? pr.hora.slice(0, 5) : ''}"></div>
+      <div class="secao-form"><h4>Destinar a</h4><p class="dica" style="margin:4px 0 0">Motorista, veículo ou os dois. Só o veículo: aparece para todos os motoristas dele, e o primeiro que iniciar fica com ela.</p></div>
+      <div class="l2"><label for="pfMot">Motorista</label><select id="pfMot">${opcoesMotorista(ed ? pr.motorista_id : '')}</select></div>
+      <div class="l2"><label for="pfVei">Veículo</label><select id="pfVei">${opcoesVeiculo(ed ? pr.motorista_id : null, ed ? pr.veiculo_id : '')}</select></div>
+      <div class="secao-form"><h4>Roteiro</h4></div>
+      <div class="l4" id="pfRoteiro"></div>
+      <div class="secao-form"><h4>Notas fiscais e observações</h4></div>
+      <div class="l4"><label class="rot-campo">NFs (Enter ou vírgula separa)</label><div class="etiquetas" id="pfNfs"></div></div>
+      <div class="l4"><label for="pfObs">Observações</label><textarea id="pfObs" rows="2">${esc(ed ? pr.observacoes : '')}</textarea></div>
+    </div>`, ed ? 'Salvar alterações' : 'Programar', salvar, { largo: true });
+  const rt = montarRoteiro($('pfRoteiro'), ed ? { pontos: pr.itinerario || [], rotaId: pr.rota_id, idaVolta: pr.ida_volta } : {});
+  const nfs = montarEtiquetas($('pfNfs'), ed ? pr.nfs || [] : []);
+  $('pfMot').addEventListener('change', () => { $('pfVei').innerHTML = opcoesVeiculo($('pfMot').value, $('pfVei').value); });
+  async function salvar() {
+    const data_ = $('pfData').value, pts = rt.pontos();
+    if (!data_) throw new Error('Informe a data.');
+    if (!$('pfMot').value && !$('pfVei').value) throw new Error('Escolha um motorista, um veículo ou os dois.');
+    if (pts.length < 2) throw new Error('Monte o roteiro com pelo menos dois pontos (origem e destino).');
+    const reg = {
+      data: data_, hora: $('pfHora').value || null, motorista_id: $('pfMot').value || null, veiculo_id: $('pfVei').value || null,
+      rota_id: rt.rotaId(), itinerario: pts, ida_volta: rt.idaVolta(), nfs: nfs.valores(), observacoes: $('pfObs').value.trim(),
+    };
+    try {
+      if (!ed) await q(sb.from('programacoes').insert(reg));
+      else {
+        const r = await q(sb.from('programacoes').update(reg).eq('id', pr.id).eq('status', 'aberta').select('id'));
+        if (!r || !r.length) throw new Error('Não deu para salvar: um motorista já iniciou esta viagem.');
+      }
+    } catch (e) { throw new Error(erroProgramacao(e.message)); }
+  }
+  if (!await p) return;
+  toast(ed ? 'Programação salva.' : 'Viagem programada.');
+  if (!ed && $('pStatus').value !== 'aberta' && $('pStatus').value !== '') $('pStatus').value = 'aberta';
+  carregarProg(); contarProgramadas();
+}
 
 // ---------- exportar (CSV que abre no Excel) ----------
 function baixarCsv(nome, linhas) {
@@ -422,10 +776,13 @@ function baixarCsv(nome, linhas) {
 const dec = (n, d = 1) => n == null ? '' : Number(n).toFixed(d).replace('.', ',');
 const periodo = () => ($('fDe').value || 'inicio') + '_a_' + ($('fAte').value || 'hoje');
 $('btCsvViagens').onclick = () => {
-  const l = [['Data início', 'Hora início', 'Data fim', 'Hora fim', 'Situação', 'Motorista', 'Veículo', 'Origem', 'Destino', 'Carga',
-    'KM inicial', 'KM final', 'KM rodados', 'KM pelo GPS', 'Duração (min)', 'Tempo parado (min)', 'Nº de paradas', 'Notas', 'Lançada por']];
+  const l = [['Data início', 'Hora início', 'Data fim', 'Hora fim', 'Situação', 'Motorista', 'Veículo', 'Origem', 'Destino', 'Roteiro', 'Rota',
+    'Programada', 'Ida e volta', 'NFs', 'Carga', 'KM inicial', 'KM final', 'KM rodados', 'KM pelo GPS', 'Duração (min)', 'Tempo parado (min)',
+    'Vezes parado', 'Notas', 'Lançada por']];
   filtradas().slice().reverse().forEach(v => l.push([data(v.inicio), hora(v.inicio), v.fim ? data(v.fim) : '', v.fim ? hora(v.fim) : '',
-    v.status === 'concluida' ? 'Concluída' : 'Em viagem', v.motorista, nomeVeiculo(v.veiculo_id), v.origem, v.destino, v.carga,
+    v.status === 'concluida' ? 'Concluída' : 'Em viagem', v.motorista, nomeVeiculo(v.veiculo_id), v.origem, v.destino,
+    (v.itinerario || []).map(x => x.nome).join(' > '), nomeRota(v.rota_id), v.programacao_id ? 'Sim' : '', v.ida_volta ? 'Sim' : '',
+    nfsDe(v).join(', '), v.carga,
     dec(v.km_inicial), dec(v.km_final), dec(kmRodados(v)), v.num_pontos ? dec(v.distancia_gps_km) : '',
     Math.round(duracaoMin(v)), v.num_pontos ? Math.round(v.minutos_parado) : '', v.num_pontos ? v.num_paradas : '', v.notas,
     v.fonte === 'escritorio' ? 'Escritório' : 'Celular']));
@@ -442,7 +799,7 @@ $('btCsvParadas').onclick = async () => {
       lote.forEach((v, j) => res[j].forEach(p => l.push([data(p.inicio), v.motorista, nomeVeiculo(v.veiculo_id), `${v.origem} → ${v.destino}`,
         hora(p.inicio), p.em_andamento ? '' : hora(p.fim), Math.round(p.minutos), p.local, dec(p.lat, 6), dec(p.lon, 6), mapsLink(p.lat, p.lon)])));
     }
-    baixarCsv(`paradas_${periodo()}.csv`, l);
+    baixarCsv(`tempo_parado_${periodo()}.csv`, l);
   } catch (e) { toast(e.message); }
   finally { b.disabled = false; b.textContent = txt; }
 };
@@ -615,7 +972,7 @@ function linkGoogleRota(ids) {
 }
 const AVISO_GM = n => `Esta rota tem ${n} paradas no meio do caminho. O Google Maps pode cortar algumas (o limite costuma ser 9).`;
 
-async function carregarRotas() {
+async function carregarRotas(silencioso) {
   try {
     const [rs, rl, rv] = await Promise.all([
       q(sb.from('rotas').select('*').order('nome')),
@@ -628,7 +985,7 @@ async function carregarRotas() {
       r.veiculos = rv.filter(x => x.rota_id === r.id).map(x => x.veiculo_id);
     });
     rotas = rs;
-  } catch (e) { return toast(e.message); }
+  } catch (e) { if (!silencioso) toast(e.message); return; }
   renderRotas();
 }
 function celEstimativa(r) {
@@ -764,14 +1121,14 @@ function filtrarOpcoes() {
 function adicionarLocal(id) {
   if (rSeq[rSeq.length - 1] === id) return toast('Esse local já é o último da lista.');
   rSeq.push(id); renderSeq();
-  $('rBusca').value = ''; filtrarOpcoes(); $('rBusca').focus({ preventScroll: true });
+  $('rBusca').value = ''; $('rOpcoes').innerHTML = ''; $('rBusca').focus({ preventScroll: true });
 }
 $('rAddLocal').onclick = mostrarBuscaLocal;
 $('rBusca').addEventListener('input', filtrarOpcoes);
 $('rBusca').addEventListener('keydown', e => {
   const bs = [...$('rOpcoes').querySelectorAll('button')];
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault(); if (!bs.length) return;
+    e.preventDefault(); if (!bs.length) return filtrarOpcoes();
     opcaoFoco = (opcaoFoco + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length;
     bs.forEach((b, i) => b.classList.toggle('foco', i === opcaoFoco)); bs[opcaoFoco].scrollIntoView({ block: 'nearest' });
   } else if (e.key === 'Enter') { e.preventDefault(); if (bs[opcaoFoco]) adicionarLocal(bs[opcaoFoco].dataset.local); }
@@ -780,7 +1137,7 @@ $('rBusca').addEventListener('keydown', e => {
 $('rOpcoes').addEventListener('mousedown', e => e.preventDefault()); // não tira o foco da busca
 $('rOpcoes').onclick = e => { const b = e.target.closest('[data-local]'); if (b) adicionarLocal(b.dataset.local); };
 document.addEventListener('click', e => { if (!e.target.closest('#rBuscaBox, #rAddLocal') && $('rOpcoes').innerHTML) $('rOpcoes').innerHTML = ''; });
-$('rBusca').addEventListener('focus', filtrarOpcoes);
+$('rBusca').addEventListener('click', filtrarOpcoes);
 
 function desenharMapaRota() {
   const el = $('rMapa');
@@ -827,13 +1184,13 @@ $('rSalvar').onclick = async () => {
 
 // ---------- usuários (motoristas e escritório) ----------
 const veiculosDe = motoristaId => vinculos.filter(x => x.motorista_id === motoristaId).map(x => x.veiculo_id);
-async function carregarPessoas() {
+async function carregarPessoas(silencioso) {
   try {
     [pessoas, vinculos] = await Promise.all([
       q(sb.from('perfis').select('*').order('papel').order('nome')),
       q(sb.from('veiculo_motoristas').select('veiculo_id,motorista_id')),
     ]);
-  } catch (e) { return toast(e.message); }
+  } catch (e) { if (!silencioso) toast(e.message); return; }
   $('tbPessoas').innerHTML = pessoas.map(p => {
     const mot = p.papel === 'motorista';
     const placas = mot ? veiculosDe(p.id).map(nomeVeiculo).filter(Boolean).sort() : [];
@@ -1017,7 +1374,7 @@ async function iniciarApp() {
   $('login').hidden = true;
   $('quem').textContent = $('quem2').textContent = p.nome;
   try { cfg = await q(sb.from('config').select('*').eq('id', 1).single()); } catch (_) {}
-  await Promise.all([carregarLocais(true), carregarVeiculos(true)]);
+  await Promise.all([carregarRotas(true), carregarPessoas(true)]); // rotas já carrega locais e veículos
   await carregar();
   if (!p.ocultar_instrucoes && !instrucoesVistas) { instrucoesVistas = true; abrirInstrucoes(); }
   if (iniciado) return;
