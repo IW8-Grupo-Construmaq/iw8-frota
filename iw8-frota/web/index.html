@@ -59,7 +59,7 @@
   .chk{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary);padding-bottom:11px}
   .filtros .esp{flex:1}
   /* indicadores (StatTile, A-03): valor em mono, rótulo N5 */
-  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:18px 0;border:1px solid var(--border);background:var(--surface-panel)}
+  .cards{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin:18px 0;border:1px solid var(--border);background:var(--surface-panel)}
   .kpi{padding:16px 20px;border-left:1px solid var(--border)}
   .kpi:first-child{border-left:0}
   .kpi small{display:block;font-family:var(--font-mono);color:var(--text-muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
@@ -116,7 +116,7 @@
   #toast.vis{transform:translate(-50%,0)}
   #modal{position:fixed;inset:0;background:rgba(20,21,22,.55);display:none;align-items:center;justify-content:center;z-index:50}
   #modal.vis{display:flex}
-  #modal .caixa{background:var(--surface-panel);padding:22px 24px;width:min(680px,94vw);border-top:3px solid var(--accent);max-height:92vh;overflow:auto}
+  #modal .caixa{background:var(--surface-panel);padding:22px 24px;width:min(680px,94vw);overflow-x:hidden;border-top:3px solid var(--accent);max-height:92vh;overflow:auto}
   #modal h3{margin:0 0 14px;font-size:22px}
   /* entrada: ilha clara sobre bloco chumbo */
   #login{position:fixed;inset:0;background:var(--surface-inverse);z-index:80;display:flex;align-items:center;justify-content:center}
@@ -169,6 +169,42 @@
   td .seta{color:var(--text-muted);margin:0 4px}
   .est b{font-weight:500}
   .est small{display:block;color:var(--text-muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+  /* indicador que é um botão */
+  .kpi-link{background:none;border:0;border-left:1px solid var(--border);text-align:left;font:inherit;color:inherit;cursor:pointer}
+  .kpi-link:hover{background:var(--surface-raised)}
+  .kpi-link:hover small{color:var(--text-primary)}
+  /* janela de formulário larga */
+  #modal .caixa.largo{width:min(980px,96vw)}
+  #modal .erro-txt{margin:14px 0 0;padding:10px 12px;box-shadow:inset 0 0 0 1px var(--danger);font-family:var(--font-mono);font-size:12.5px}
+  .grade-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px}
+  .grade-form>div{min-width:0}
+  .grade-form .l2{grid-column:span 2} .grade-form .l4{grid-column:1/-1}
+  .grade-form input:not([type=checkbox]),.grade-form select,.grade-form textarea{width:100%}
+  .grade-form label.rot-campo,.grade-form>div>label:not(.chk){display:block;font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary);margin-bottom:6px}
+  .grade-form .chk{padding:8px 0 0}
+  .secao-form{grid-column:1/-1;border-top:1px solid var(--border);padding-top:12px;margin-top:2px}
+  .secao-form h4{margin:0;font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  /* NFs em etiquetas */
+  .etiquetas{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:42px;padding:5px 8px;border:1px solid var(--border);background:var(--surface-panel);cursor:text}
+  .etiquetas:focus-within{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  .etiquetas input{border:0!important;outline:0!important;flex:1;min-width:120px;height:30px!important;padding:0 4px;background:transparent}
+  .etq{display:inline-flex;align-items:center;gap:6px;background:var(--surface-deep);font-family:var(--font-mono);font-size:12.5px;padding:4px 4px 4px 8px}
+  .etq button{background:none;border:0;cursor:pointer;color:var(--text-secondary);font-size:12px;padding:0 4px;line-height:1}
+  .etq button:hover{color:var(--danger-ink)}
+  /* roteiro */
+  .marc.cinza{background:var(--iw8-cinza);color:var(--iw8-branco)}
+  .digitado{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-left:6px}
+  .opcoes button.livre{font-family:var(--font-mono);font-size:12px;color:var(--text-secondary)}
+  .tit-secao{margin:22px 0 8px;font-size:20px}
+  .roteiro-lista{list-style:none;margin:8px 0 0;padding:0}
+  .roteiro-lista li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--border-subtle);font-size:14px}
+  .roteiro-lista li:first-child{border-top:0}
+  td .linha2{display:block;margin-top:3px}
+  .badge.atr{background:var(--accent);color:var(--text-on-orange)}
+  .rt-info:empty{display:none}
+  .g-topo .badge.ok,.g-topo .badge.esc{color:var(--text-on-inverse);background:transparent;box-shadow:inset 0 0 0 1px var(--text-on-inverse-2)}
+  @media (max-width:700px){.grade-form{grid-template-columns:1fr 1fr}.grade-form .l2{grid-column:1/-1}}
+  @media (max-width:420px){.grade-form{grid-template-columns:1fr}}
   /* PIN com botão COPIAR */
   .pin-caixa{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-raised);border:1px solid var(--border);padding:12px 14px;margin:10px 0}
   .pin-txt{flex:1;min-width:0;font-family:var(--font-mono);font-size:17px;font-weight:500;letter-spacing:.02em;user-select:all;overflow-wrap:anywhere}
@@ -215,7 +251,7 @@
     .lg{display:none}
     header .btn{padding:11px 12px}
     nav button{padding:15px 16px}}
-  @media (max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.kpi:nth-child(3){border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--border)}.form{grid-template-columns:1fr 1fr}.form .l4{grid-column:span 2}.mini{grid-template-columns:repeat(2,1fr)}.grade2{grid-template-columns:1fr}main{padding:16px}
+  @media (max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.kpi:nth-child(odd){border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--border)}.form{grid-template-columns:1fr 1fr}.form .l4{grid-column:span 2}.mini{grid-template-columns:repeat(2,1fr)}.grade2{grid-template-columns:1fr}main{padding:16px}
     .kpi div{font-size:22px;white-space:nowrap}
     .btn{padding:12px 16px}}
 </style>
@@ -258,23 +294,24 @@
       <div><label for="fAte">Até</label><input type="date" id="fAte"></div>
       <div><label for="fMot">Motorista</label><select id="fMot"><option value="">Todos</option></select></div>
       <div><label for="fVei">Veículo</label><select id="fVei"><option value="">Todos</option></select></div>
-      <div><label for="fBusca">Buscar</label><input id="fBusca" placeholder="Origem, destino, carga, notas…" style="width:220px"></div>
+      <div><label for="fBusca">Buscar</label><input id="fBusca" placeholder="Local, rota, NF, notas…" style="width:220px"></div>
       <label class="chk"><input type="checkbox" id="fExcl"> Mostrar excluídas</label>
       <div class="esp"></div>
       <button class="btn sec peq" id="btCsvViagens">↓ Viagens (Excel)</button>
-      <button class="btn sec peq" id="btCsvParadas">↓ Paradas (Excel)</button>
+      <button class="btn sec peq" id="btCsvParadas">↓ Tempo parado (Excel)</button>
     </div>
     <div class="cards">
       <div class="kpi"><small>Viagens</small><div id="kViagens">0</div></div>
       <div class="kpi"><small>KM rodados (painel)</small><div id="kKm">0</div></div>
       <div class="kpi"><small>Tempo em viagem</small><div id="kTempo">0h</div></div>
       <div class="kpi"><small>Tempo parado</small><div id="kParado">0h</div></div>
+      <button class="kpi kpi-link" id="kProgBt" title="Ver as viagens programadas"><small>Programadas abertas →</small><div id="kProg">0</div></button>
     </div>
     <div class="tabela">
       <table>
         <thead><tr>
-          <th>Início</th><th>Motorista</th><th>Veículo</th><th>Origem → Destino</th><th>Carga</th>
-          <th class="num">KM</th><th class="num">Duração</th><th class="num">Parado</th><th class="num">Paradas</th><th>Situação</th>
+          <th>Início</th><th>Motorista</th><th>Veículo</th><th>Roteiro</th><th>NFs</th>
+          <th class="num">KM</th><th class="num">Duração</th><th class="num">Tempo parado</th><th class="num">Vezes parado</th><th>Situação</th>
         </tr></thead>
         <tbody id="tbViagens"></tbody>
       </table>
@@ -282,12 +319,27 @@
     <p class="sec-txt" id="rodape"></p>
   </section>
 
-  <!-- PROGRAMADAS (fase 4) -->
+  <!-- PROGRAMADAS -->
   <section id="aba-programadas" hidden>
-    <div class="painel">
-      <h2>Viagens programadas</h2>
-      <p class="sec-txt">Em breve: programar viagens para um motorista ou veículo, com data, rota e notas fiscais. O motorista verá a lista no app.</p>
+    <div class="filtros">
+      <div><label for="pStatus">Situação</label><select id="pStatus">
+        <option value="aberta">Abertas (inclui atrasadas)</option>
+        <option value="em_andamento">Em andamento</option>
+        <option value="concluida">Concluídas</option>
+        <option value="cancelada">Canceladas</option>
+        <option value="">Todas</option>
+      </select></div>
+      <div><label for="pDe">De</label><input type="date" id="pDe"></div>
+      <div><label for="pAte">Até</label><input type="date" id="pAte"></div>
+      <div><label for="pBusca">Buscar</label><input id="pBusca" placeholder="Rota, local, motorista, NF…" style="width:220px"></div>
+      <div class="esp"></div>
+      <button class="btn" id="btProgramar">+ Programar viagem</button>
     </div>
+    <div class="tabela" style="margin-top:18px"><table>
+      <thead><tr><th>Data</th><th>Roteiro</th><th>Destinada a</th><th>NFs</th><th>Situação</th><th></th></tr></thead>
+      <tbody id="tbProg"></tbody>
+    </table></div>
+    <p class="sec-txt" id="pRodape">A programação aparece no app de quem ela foi destinada: o motorista escolhido ou todos os motoristas do veículo. O primeiro que iniciar fica com ela.</p>
   </section>
 
   <!-- ROTAS -->
@@ -487,7 +539,10 @@
       </div>
     </div>
     <div class="mini" id="gMini"></div>
+    <div class="painel" id="gRoteiro" hidden></div>
     <div id="mapa"></div>
+    <h3 class="tit-secao">Tempo parado</h3>
+    <p class="sec-txt" style="margin:-4px 0 10px">Onde o caminhão ficou parado (detectado pelo GPS).</p>
     <div class="tabela"><table>
       <thead><tr><th>#</th><th>Local</th><th>Chegada</th><th>Saída</th><th class="num">Tempo parado</th><th></th></tr></thead>
       <tbody id="gParadas"></tbody>
@@ -497,6 +552,7 @@
 </aside>
 
 <div id="modal"><div class="caixa"><h3 id="mTitulo"></h3><div id="mCorpo"></div>
+  <p class="erro-txt" id="mErro" hidden></p>
   <div class="acoes" style="justify-content:flex-end"><button class="btn sec" id="mNao">Cancelar</button><button class="btn" id="mSim">OK</button></div>
 </div></div>
 <div id="toast"></div>
