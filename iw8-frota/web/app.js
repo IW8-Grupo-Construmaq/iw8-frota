@@ -1414,11 +1414,14 @@ function qrImg(texto) {
   const qq = qrcode(0, 'M'); qq.addData(texto); qq.make();
   return `<img alt="QR code para baixar o app" src="${qq.createDataURL(8, 2)}">`;
 }
+// O endereço leva a versão (?v=3.0.108): assim o celular nunca baixa um arquivo antigo guardado
+// em cache, que o Android recusaria por ser mais velho que o app instalado.
+const urlApk = () => IW8.APK_URL + (cfg.apk_versao ? '?v=' + encodeURIComponent(cfg.apk_versao) : '');
 async function renderCelular() {
-  $('qrApk').innerHTML = qrImg(IW8.APK_URL);
   try { cfg = await q(sb.from('config').select('*').eq('id', 1).single()); } catch (_) {}
+  $('qrApk').innerHTML = qrImg(urlApk());
   $('txtApk').innerHTML = cfg.apk_versao
-    ? `Versão ${esc(cfg.apk_versao)} · publicada em ${dataHora(cfg.apk_atualizado_em)}<br><a href="${esc(IW8.APK_URL)}">baixar por aqui</a>`
+    ? `Versão ${esc(cfg.apk_versao)} · publicada em ${dataHora(cfg.apk_atualizado_em)}<br><a href="${esc(urlApk())}">baixar por aqui</a>`
     : '<span class="erro-txt">O app ainda não foi publicado. Ele aparece aqui depois da primeira compilação no GitHub.</span>';
 }
 
