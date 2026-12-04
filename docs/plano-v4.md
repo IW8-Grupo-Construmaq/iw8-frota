@@ -25,7 +25,7 @@ no site). As fases 1–5 podem ir ao ar uma a uma; as fases 6 e 7 vão juntas.
 | Ida e volta | Uma única viagem, com marca "ida e volta". Só quando a rota tem exatamente 2 locais. O KM final cobre os dois trechos. |
 | Notas fiscais | Lista de números (0 ou mais), não obrigatória. |
 | Data da programada | Data obrigatória, hora opcional. |
-| KM | Inicial e final **sempre obrigatórios** (no app e no lançamento manual do site). |
+| KM | Inicial e final **sempre obrigatórios no app**. O escritório não lança KM nem horários: "+ Nova viagem" no site cria uma viagem programada (correção de 04/12). |
 | "Pontos gravados" | São as posições de GPS registradas (uma a cada poucos segundos), não KM. **Trocar por "KM pelo GPS"**: a distância percorrida calculada pelo trajeto. |
 | "Paradas" | Daqui em diante, **"Paradas"** = pontos planejados do roteiro (entre origem e destino). As paradas detectadas pelo GPS passam a se chamar **"Tempo parado"** (lista "Onde o caminhão ficou parado"). |
 | Campo "Carga" | Sai dos formulários novos (não estava na lista). A coluna continua no banco para as viagens antigas. **Confirmado pela Maria (04/12/2026).** Site: removido. App: tirar da tela na próxima fase do app (o campo continua sendo enviado, por compatibilidade). |
