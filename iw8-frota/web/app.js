@@ -7,8 +7,8 @@ const sb = window.supabase.createClient(IW8.SUPABASE_URL, IW8.SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true },
 });
 const $ = id => document.getElementById(id);
-let viagens = [], locais = [], veiculos = [], pessoas = [], cfg = { raio_parada_m: 150, parada_min_minutos: 5 };
-let aberta = null, mapa = null, eu = null, iniciado = false;
+let viagens = [], locais = [], veiculos = [], pessoas = [], vinculos = [], cfg = { raio_parada_m: 150, parada_min_minutos: 5 };
+let aberta = null, mapa = null, eu = null, iniciado = false, instrucoesVistas = false;
 
 // ---------- utilidades ----------
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -85,17 +85,87 @@ async function contas(corpo) {
   return data;
 }
 
-// ---------- abas ----------
-const ABAS = ['viagens', 'locais', 'pessoas', 'veiculos', 'celular', 'ajustes'];
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('ativo', x === b));
-  ABAS.forEach(a => $('aba-' + a).hidden = a !== b.dataset.aba);
-  const a = b.dataset.aba;
+// ---------- abas e menu ----------
+const ABAS = ['viagens', 'programadas', 'rotas', 'locais', 'veiculos', 'usuarios', 'celular', 'ajustes'];
+function fecharMenus() {
+  document.body.classList.remove('menu-aberto');
+  $('btMenu').setAttribute('aria-expanded', 'false');
+  $('subEng').hidden = true;
+  $('btEng').setAttribute('aria-expanded', 'false');
+}
+function irPara(a) {
+  fecharMenus();
+  document.querySelectorAll('[data-aba]').forEach(x => x.classList.toggle('ativo', x.dataset.aba === a));
+  $('btEng').classList.toggle('ativo', a === 'celular' || a === 'ajustes');
+  ABAS.forEach(x => $('aba-' + x).hidden = x !== a);
+  window.scrollTo(0, 0);
   if (a === 'locais') carregarLocais();
-  if (a === 'pessoas') carregarPessoas();
+  if (a === 'usuarios') carregarPessoas();
   if (a === 'veiculos') carregarVeiculos();
   if (a === 'celular') renderCelular();
   if (a === 'ajustes') { $('cRaio').value = fmtNum(cfg.raio_parada_m); $('cMin').value = fmtNum(cfg.parada_min_minutos); }
+}
+document.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => irPara(b.dataset.aba));
+$('btMenu').onclick = e => {
+  e.stopPropagation();
+  const abrir = !document.body.classList.contains('menu-aberto');
+  fecharMenus();
+  document.body.classList.toggle('menu-aberto', abrir);
+  $('btMenu').setAttribute('aria-expanded', String(abrir));
+};
+$('btEng').onclick = e => {
+  e.stopPropagation();
+  const abrir = $('subEng').hidden;
+  fecharMenus();
+  $('subEng').hidden = !abrir;
+  $('btEng').setAttribute('aria-expanded', String(abrir));
+};
+document.addEventListener('click', e => { if (!e.target.closest('#abas, #subEng')) fecharMenus(); });
+
+// ---------- PIN com botão COPIAR ----------
+function blocoPin(usuario, pin) {
+  return `<div class="pin-caixa"><span class="pin-txt">Usuário: ${esc(usuario)} · PIN: ${esc(pin)}</span>
+    <button type="button" class="btn sec peq" data-copiar>Copiar</button></div>`;
+}
+async function copiar(btn) {
+  const alvo = btn.closest('.pin-caixa').querySelector('.pin-txt');
+  try {
+    if (!navigator.clipboard || !window.isSecureContext) throw new Error('sem área de transferência');
+    await navigator.clipboard.writeText(alvo.textContent);
+    btn.textContent = 'Copiado';
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = 'Copiar'; }, 2000);
+  } catch (_) {
+    // Sem permissão para copiar: deixa o texto selecionado para Ctrl+C
+    const r = document.createRange(); r.selectNodeContents(alvo);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    toast('Não consegui copiar. O texto está selecionado: use Ctrl+C.');
+  }
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-copiar]'); if (b) copiar(b); });
+
+// ---------- instruções ----------
+function abrirInstrucoes() {
+  fecharMenus();
+  $('iOcultar').checked = !!(eu && eu.ocultar_instrucoes);
+  $('instr').classList.add('vis');
+  setTimeout(() => $('iFechar').focus(), 50);
+}
+async function fecharInstrucoes() {
+  $('instr').classList.remove('vis');
+  const ocultar = $('iOcultar').checked;
+  if (!eu || ocultar === !!eu.ocultar_instrucoes) return;
+  try {
+    await q(sb.from('perfis').update({ ocultar_instrucoes: ocultar }).eq('id', eu.id));
+    eu.ocultar_instrucoes = ocultar;
+    if (ocultar) toast('As instruções não abrem mais sozinhas. Para rever: engrenagem → Instruções.');
+  } catch (e) { toast('Não consegui salvar a preferência: ' + e.message); }
+}
+$('btInstr').onclick = abrirInstrucoes;
+$('iFechar').onclick = fecharInstrucoes;
+$('instr').addEventListener('click', e => {
+  const b = e.target.closest('[data-ir]');
+  if (b) { fecharInstrucoes(); irPara(b.dataset.ir); if (b.dataset.ir === 'usuarios') setTimeout(() => $('mNome').focus(), 100); return; }
+  if (e.target === $('instr')) fecharInstrucoes();
 });
 
 // ---------- lista de viagens ----------
@@ -253,7 +323,13 @@ async function abrir(id, atualizando) {
 }
 function fechar() { document.body.classList.remove('aberta'); aberta = null; }
 $('gFechar').onclick = fechar; $('fundo').onclick = fechar;
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('modal').classList.contains('vis')) $('mNao').click(); else fechar(); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('modal').classList.contains('vis')) $('mNao').click();
+  else if ($('instr').classList.contains('vis')) fecharInstrucoes();
+  else if (document.body.classList.contains('menu-aberto') || !$('subEng').hidden) fecharMenus();
+  else fechar();
+});
 
 function desenharMapa(v, manterVista) {
   const el = $('mapa');
@@ -389,19 +465,31 @@ $('tbLocais').onclick = async e => {
   try { await q(sb.from('locais').delete().eq('id', b.dataset.del)); carregarLocais(); } catch (err) { toast(err.message); }
 };
 
-// ---------- motoristas e acessos ----------
+// ---------- usuários (motoristas e escritório) ----------
+const veiculosDe = motoristaId => vinculos.filter(x => x.motorista_id === motoristaId).map(x => x.veiculo_id);
 async function carregarPessoas() {
-  try { pessoas = await q(sb.from('perfis').select('*').order('papel').order('nome')); } catch (e) { return toast(e.message); }
-  $('tbPessoas').innerHTML = pessoas.map(p => `<tr class="${p.ativo ? '' : 'inativo'}">
+  try {
+    [pessoas, vinculos] = await Promise.all([
+      q(sb.from('perfis').select('*').order('papel').order('nome')),
+      q(sb.from('veiculo_motoristas').select('veiculo_id,motorista_id')),
+    ]);
+  } catch (e) { return toast(e.message); }
+  $('tbPessoas').innerHTML = pessoas.map(p => {
+    const mot = p.papel === 'motorista';
+    const placas = mot ? veiculosDe(p.id).map(nomeVeiculo).filter(Boolean).sort() : [];
+    return `<tr class="${p.ativo ? '' : 'inativo'}">
     <td><b>${esc(p.nome)}</b>${p.id === eu.id ? ' <span class="sec-txt">(você)</span>' : ''}</td>
-    <td>${p.papel === 'motorista' ? 'Motorista' : 'Escritório'}</td>
+    <td>${mot ? 'Motorista' : 'Escritório'}</td>
     <td>${esc(p.usuario || p.email || '')}</td>
+    <td>${mot ? (placas.length ? esc(placas.join(', ')) : '<span class="sec-txt">Nenhum</span>') : ''}</td>
     <td>${p.ativo ? '<span class="badge ok">✓ Ativo</span>' : '<span class="badge del">✕ Desativado</span>'}</td>
     <td>${data(p.criado_em)}</td>
     <td style="text-align:right;white-space:nowrap">
-      <button class="btn sec peq" data-senha="${esc(p.id)}">${p.papel === 'motorista' ? 'Novo PIN' : 'Nova senha'}</button>
+      ${mot ? `<button class="btn sec peq" data-veiculos="${esc(p.id)}">Veículos</button>` : ''}
+      <button class="btn sec peq" data-senha="${esc(p.id)}">${mot ? 'Novo PIN' : 'Nova senha'}</button>
       ${p.id === eu.id ? '' : `<button class="btn ${p.ativo ? 'perigo' : 'sec'} peq" data-ativar="${esc(p.id)}" data-v="${p.ativo ? 0 : 1}">${p.ativo ? 'Desativar' : 'Reativar'}</button>`}
-    </td></tr>`).join('');
+    </td></tr>`;
+  }).join('');
 }
 function pinAleatorio() {
   for (;;) {
@@ -417,8 +505,8 @@ $('btAddMot').onclick = async () => {
   try {
     await contas({ acao: 'criar_motorista', nome, usuario, pin });
     await modal('Motorista cadastrado', `<p><b>${esc(nome)}</b> já pode entrar no app com:</p>
-      <p style="font-size:18px">Usuário: <b>${esc(usuario)}</b><br>PIN: <b>${esc(pin)}</b></p>
-      <p class="sec-txt">Anote e entregue ao motorista. Por segurança, o PIN não fica visível depois; se ele esquecer, gere um novo.</p>`, 'Pronto', true);
+      ${blocoPin(usuario, pin)}
+      <p class="sec-txt">Copie e envie ao motorista. Por segurança, o PIN não fica visível depois; se ele esquecer, gere um novo.</p>`, 'Pronto', true);
     ['mNome', 'mUsuario', 'mPin'].forEach(i => $(i).value = '');
     carregarPessoas();
   } catch (e) { toast(e.message); }
@@ -429,28 +517,53 @@ $('btAddEsc').onclick = async () => {
   const b = $('btAddEsc'); b.disabled = true;
   try {
     await contas({ acao: 'criar_escritorio', nome, email, senha });
-    toast('Acesso do escritório criado.');
+    toast('Usuário do escritório criado.');
     ['eNome', 'eEmail', 'eSenha'].forEach(i => $(i).value = '');
     carregarPessoas();
   } catch (e) { toast(e.message); }
   finally { b.disabled = false; }
 };
 $('tbPessoas').onclick = async e => {
-  const bs = e.target.closest('[data-senha]'), ba = e.target.closest('[data-ativar]');
+  const bs = e.target.closest('[data-senha]'), ba = e.target.closest('[data-ativar]'), bv = e.target.closest('[data-veiculos]');
+  if (bv) editarVeiculosDoMotorista(bv.dataset.veiculos);
   if (bs) {
     const p = pessoas.find(x => x.id === bs.dataset.senha); const mot = p.papel === 'motorista';
     const sug = mot ? pinAleatorio() : '';
     if (!await modal(mot ? 'Novo PIN para ' + p.nome : 'Nova senha para ' + p.nome,
       `<div class="form" style="grid-template-columns:1fr"><div><label for="npVal">${mot ? 'PIN (6 números)' : 'Senha (mín. 10 caracteres)'}</label><input id="npVal" value="${sug}" autocomplete="off"></div></div>`, 'Salvar')) return;
     const val = $('npVal').value.trim();
-    try { await contas({ acao: mot ? 'novo_pin' : 'nova_senha', id: p.id, senha: val }); toast(mot ? `PIN trocado. Novo PIN: ${val}` : 'Senha trocada.'); } catch (err) { toast(err.message); }
+    try { await contas({ acao: mot ? 'novo_pin' : 'nova_senha', id: p.id, senha: val }); } catch (err) { return toast(err.message); }
+    if (!mot) return toast('Senha trocada.');
+    await modal('PIN trocado', `<p>Novo acesso de <b>${esc(p.nome)}</b> no app:</p>${blocoPin(p.usuario, val)}
+      <p class="sec-txt">Copie e envie ao motorista. O PIN antigo já não funciona.</p>`, 'Pronto', true);
   }
   if (ba) {
     const ativo = ba.dataset.v === '1';
-    if (!ativo && !await modal('Desativar acesso?', '<p>A pessoa deixa de entrar e de enviar dados na hora. As viagens dela continuam guardadas. Dá para reativar depois.</p>', 'Desativar')) return;
-    try { await contas({ acao: 'ativar', id: ba.dataset.ativar, ativo }); toast(ativo ? 'Acesso reativado.' : 'Acesso desativado.'); carregarPessoas(); } catch (err) { toast(err.message); }
+    if (!ativo && !await modal('Desativar usuário?', '<p>A pessoa deixa de entrar e de enviar dados na hora. As viagens dela continuam guardadas. Dá para reativar depois.</p>', 'Desativar')) return;
+    try { await contas({ acao: 'ativar', id: ba.dataset.ativar, ativo }); toast(ativo ? 'Usuário reativado.' : 'Usuário desativado.'); carregarPessoas(); } catch (err) { toast(err.message); }
   }
 };
+
+async function editarVeiculosDoMotorista(id) {
+  const p = pessoas.find(x => x.id === id); if (!p) return;
+  const atuais = new Set(veiculosDe(id));
+  const lista = veiculos.filter(v => v.ativo || atuais.has(v.id));
+  const corpo = lista.length
+    ? `<p class="sec-txt">Marque os veículos que ${esc(p.nome)} usa. No app, eles aparecem primeiro na hora de iniciar uma viagem.</p>
+      <div class="marcar">${lista.map(v => `<label><input type="checkbox" value="${esc(v.id)}" ${atuais.has(v.id) ? 'checked' : ''}>
+        <b>${esc(v.placa)}</b><span>${esc(v.descricao)}${v.ativo ? '' : ' (fora de uso)'}</span></label>`).join('')}</div>`
+    : '<p>Nenhum veículo cadastrado. Cadastre os veículos na aba VEÍCULOS.</p>';
+  if (!await modal('Veículos de ' + p.nome, corpo, lista.length ? 'Salvar' : 'OK', !lista.length) || !lista.length) return;
+  const marcados = new Set([...document.querySelectorAll('#mCorpo .marcar input:checked')].map(i => i.value));
+  const add = [...marcados].filter(v => !atuais.has(v)), rem = [...atuais].filter(v => !marcados.has(v));
+  if (!add.length && !rem.length) return toast('Nada para salvar.');
+  try {
+    if (add.length) await q(sb.from('veiculo_motoristas').insert(add.map(v => ({ veiculo_id: v, motorista_id: id }))));
+    if (rem.length) await q(sb.from('veiculo_motoristas').delete().eq('motorista_id', id).in('veiculo_id', rem));
+    toast('Veículos salvos.');
+  } catch (e) { toast(e.message); }
+  carregarPessoas();
+}
 
 // ---------- veículos ----------
 async function carregarVeiculos(silencioso) {
@@ -528,7 +641,7 @@ $('paCriar').onclick = async () => {
     await iniciarApp();
   } catch (e) { $('lgErro').textContent = msgErro(e); }
 };
-$('btSair').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('btSair').onclick = $('btSair2').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
 // ---------- início ----------
 async function iniciarApp() {
@@ -542,10 +655,11 @@ async function iniciarApp() {
   }
   eu = p;
   $('login').hidden = true;
-  $('quem').textContent = p.nome;
+  $('quem').textContent = $('quem2').textContent = p.nome;
   try { cfg = await q(sb.from('config').select('*').eq('id', 1).single()); } catch (_) {}
   await Promise.all([carregarLocais(true), carregarVeiculos(true)]);
   await carregar();
+  if (!p.ocultar_instrucoes && !instrucoesVistas) { instrucoesVistas = true; abrirInstrucoes(); }
   if (iniciado) return;
   iniciado = true;
   setInterval(() => { if (!document.hidden && $('login').hidden) carregar(); }, 30000);
