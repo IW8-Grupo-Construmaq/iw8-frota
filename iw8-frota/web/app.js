@@ -601,73 +601,10 @@ function erroProgramacao(m) {
   return m;
 }
 
-// ---------- nova viagem (lançamento manual) ----------
-$('btNovo').onclick = async () => {
-  const agora = paraInputDH(new Date().toISOString());
-  const p = dialogo('Nova viagem (lançamento manual, sem GPS)', `<div class="grade-form">
-      <div class="l2"><label for="nvMot">Motorista</label><input id="nvMot" list="nvMotLista" placeholder="Nome do motorista" autocomplete="off">
-        <datalist id="nvMotLista">${motoristasLista().map(m => `<option value="${esc(m.nome)}">`).join('')}</datalist></div>
-      <div class="l2"><label for="nvVei">Veículo</label><select id="nvVei">${opcoesVeiculo(null, '')}</select></div>
-      <div class="secao-form"><h4>Roteiro</h4></div>
-      <div class="l4" id="nvRoteiro"></div>
-      <div class="l4"><label class="chk"><input type="checkbox" id="nvSalvarRota"> Salvar este roteiro como rota</label>
-        <input id="nvNomeRota" placeholder="Nome da nova rota" hidden style="margin-top:8px"><p class="dica" id="nvRotaDica" style="margin:4px 0 0"></p></div>
-      <div class="secao-form"><h4>Quilometragem e horários</h4></div>
-      <div><label for="nvKmI">KM inicial</label><input id="nvKmI" class="mono" inputmode="decimal"></div>
-      <div><label for="nvKmF">KM final</label><input id="nvKmF" class="mono" inputmode="decimal"></div>
-      <div><label for="nvIni">Início</label><input id="nvIni" type="datetime-local" value="${agora}"></div>
-      <div><label for="nvFim">Fim</label><input id="nvFim" type="datetime-local" value="${agora}"></div>
-      <div class="secao-form"><h4>Notas fiscais e observações</h4></div>
-      <div class="l4"><label class="rot-campo">NFs (Enter ou vírgula separa)</label><div class="etiquetas" id="nvNfs"></div></div>
-      <div class="l4"><label for="nvObs">Observações</label><textarea id="nvObs" rows="2"></textarea></div>
-    </div><p class="sec-txt">Viagens com GPS são criadas pelo motorista no app.</p>`, 'Salvar viagem', salvar, { largo: true });
-  const rt = montarRoteiro($('nvRoteiro'));
-  const nfs = montarEtiquetas($('nvNfs'));
-  const motPorNome = () => motoristasLista().find(m => m.nome.toLowerCase() === $('nvMot').value.trim().toLowerCase());
-  $('nvMot').addEventListener('change', () => { const m = motPorNome(), sel = $('nvVei').value; $('nvVei').innerHTML = opcoesVeiculo(m && m.id, sel); });
-  const atualizarSalvarRota = () => {
-    const pode = !rt.rotaId() && rt.soCadastrados();
-    $('nvSalvarRota').disabled = !pode;
-    if (!pode) $('nvSalvarRota').checked = false;
-    $('nvNomeRota').hidden = !$('nvSalvarRota').checked;
-    $('nvRotaDica').textContent = rt.rotaId() ? 'O roteiro já é uma rota cadastrada.' : !pode && rt.pontos().length >= 2 ? 'Só dá para salvar como rota quando todos os pontos são locais cadastrados.' : '';
-  };
-  rt.aoMudar(atualizarSalvarRota);
-  $('nvSalvarRota').addEventListener('change', () => { atualizarSalvarRota(); if ($('nvSalvarRota').checked) { const ps = rt.pontos(); $('nvNomeRota').value ||= ps[0].nome + ' → ' + ps[ps.length - 1].nome; $('nvNomeRota').focus(); } });
-  atualizarSalvarRota();
-  let novoId_ = null;
-  async function salvar() {
-    const pts = rt.pontos();
-    if (pts.length < 2) throw new Error('Monte o roteiro com pelo menos dois pontos (origem e destino).');
-    const kmI = lerNum($('nvKmI').value), kmF = lerNum($('nvKmF').value);
-    if (kmI == null || kmF == null) throw new Error('KM inicial e KM final são obrigatórios.');
-    if (isNaN(kmI) || isNaN(kmF)) throw new Error('KM inválido: use só números.');
-    if (kmF < kmI) throw new Error('O KM final não pode ser menor que o KM inicial.');
-    const ini = deInputDH($('nvIni').value), fim = deInputDH($('nvFim').value);
-    if (!ini || !fim) throw new Error('Informe início e fim.');
-    if (ms(fim) < ms(ini)) throw new Error('O fim não pode ser antes do início.');
-    const nomeMot = $('nvMot').value.trim(), m = motPorNome();
-    let rotaId = rt.rotaId();
-    if ($('nvSalvarRota').checked) {
-      const nomeRota = $('nvNomeRota').value.trim();
-      if (!nomeRota) throw new Error('Informe o nome da nova rota.');
-      rotaId = await q(sb.rpc('salvar_rota', { p_id: null, p_nome: nomeRota, p_locais: pts.map(x => x.local_id), p_veiculos: [], p_obs: '' }));
-      $('nvSalvarRota').checked = false; $('nvSalvarRota').disabled = true; // não cria de novo se a viagem falhar
-      funcao('estimar-rota', { rota_id: rotaId }).catch(() => {}).finally(() => carregarRotas(true));
-    }
-    const reg = {
-      id: novoId(), fonte: 'escritorio', status: 'concluida',
-      motorista: m ? m.nome : nomeMot, motorista_id: m ? m.id : null, veiculo_id: $('nvVei').value || null,
-      origem: pts[0].nome, destino: pts[pts.length - 1].nome, itinerario: pts, ida_volta: rt.idaVolta(), rota_id: rotaId,
-      nfs: nfs.valores(), notas: $('nvObs').value.trim(), km_inicial: kmI, km_final: kmF, inicio: ini, fim,
-    };
-    await q(sb.from('viagens').insert(reg));
-    novoId_ = reg.id;
-  }
-  if (!await p) return;
-  toast('Viagem lançada.');
-  await carregar(); abrir(novoId_);
-};
+// ---------- nova viagem ----------
+// O escritório não sabe KM nem hora de chegada: "+ Nova viagem" programa a viagem
+// para um motorista e/ou veículo. Quem registra KM e horários é o motorista, no app.
+$('btNovo').onclick = () => { irPara('programadas'); formProgramacao(null); };
 
 // ---------- viagens programadas ----------
 let programacoes = [];
@@ -734,7 +671,7 @@ $('btProgramar').onclick = () => formProgramacao(null);
 
 async function formProgramacao(pr) {
   const ed = !!pr;
-  const p = dialogo(ed ? 'Editar viagem programada' : 'Programar viagem', `<div class="grade-form">
+  const p = dialogo(ed ? 'Editar viagem programada' : 'Nova viagem programada', `<div class="grade-form">
       <div><label for="pfData">Data</label><input type="date" id="pfData" value="${ed ? pr.data : hojeTxt()}"></div>
       <div><label for="pfHora">Hora (opcional)</label><input type="time" id="pfHora" value="${ed && pr.hora ? pr.hora.slice(0, 5) : ''}"></div>
       <div class="secao-form"><h4>Destinar a</h4><p class="dica" style="margin:4px 0 0">Motorista, veículo ou os dois. Só o veículo: aparece para todos os motoristas dele, e o primeiro que iniciar fica com ela.</p></div>
