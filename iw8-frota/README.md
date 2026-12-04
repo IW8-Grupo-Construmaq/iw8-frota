@@ -35,6 +35,17 @@ Mantenha este repositório **privado**.
 
 ## Visual
 
-Todas as cores e a fonte do site estão em `web/tokens.css`. No app, em
-`app/src/main/res/values/colors.xml` e no topo de `MainActivity.kt`.
-Para aplicar o design system IW8 2027, basta trocar esses valores.
+Site e app seguem o **design system IW8** (repositório `iw8-design-systen`), tema claro:
+paleta fechada de 5 cores, Archivo (títulos e texto) e JetBrains Mono (dados), canto vivo,
+texto sempre preto sobre laranja.
+
+- Site: cores e fontes em `web/tokens.css` (copiadas de `tokens/` do design system).
+- App: cores no topo de `MainActivity.kt` e em `res/values/colors.xml`; fontes em
+  `app/src/main/assets/fonts` (licença OFL); logotipo em `res/drawable/logotipo.xml`.
+
+## Ramos e prévias
+
+- `main` = oficial: publica o site e o app para todos.
+- Qualquer outro ramo gera só uma **prévia**: o site ganha um endereço de teste na Vercel e o
+  app é compilado sem ser publicado (baixe em Actions → Gerar APK → Artifacts). O resumo vai
+  para o ramo `resultado-build-<nome-do-ramo>`.

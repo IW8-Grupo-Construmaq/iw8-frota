@@ -42,15 +42,39 @@ import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
 
+    // Cores do design system IW8 (tema claro). Paleta fechada: sem verde nem amarelo.
     private val laranja = Color.parseColor("#F25C05")
-    private val grafite = Color.parseColor("#2B2F33")
-    private val grafiteEsc = Color.parseColor("#1F2326")
-    private val grafiteClaro = Color.parseColor("#3A3F44")
-    private val texto = Color.parseColor("#ECEFF1")
-    private val textoSec = Color.parseColor("#A7AFB6")
-    private val verde = Color.parseColor("#3FB950")
-    private val amarelo = Color.parseColor("#F2B705")
-    private val vermelho = Color.parseColor("#FF6B5A")
+    private val chumbo = Color.parseColor("#2E3134")
+    private val cinza = Color.parseColor("#6E7377")
+    private val base = Color.parseColor("#F2F1EE")      // fundo da tela
+    private val painel = Color.parseColor("#FAF9F7")    // card
+    private val elevado = Color.parseColor("#EFEDE7")   // bloco dentro do card
+    private val borda = Color.parseColor("#D3D1C8")
+    private val bordaEscura = Color.parseColor("#383D43")
+    private val texto = Color.parseColor("#141516")     // preto técnico
+    private val textoSec = Color.parseColor("#5B6064")
+    private val textoFraco = Color.parseColor("#7E8388")
+    private val claro = Color.parseColor("#ECEAE4")     // texto sobre chumbo
+    private val claroSec = Color.parseColor("#8B9198")
+    private val erroTxt = Color.parseColor("#B4282D")
+    private val erroBorda = Color.parseColor("#E5484D")
+
+    // Estados: ok = preto com ✓; atenção = marcador laranja; erro = vermelho semântico.
+    private val verde = texto
+    private val amarelo = laranja
+    private val vermelho = erroTxt
+
+    // Fontes do design system: Archivo (voz) e JetBrains Mono (dado). Arquivos em assets/fonts.
+    private val fTitulo by lazy { fonte("Archivo.ttf", "'wght' 700, 'wdth' 82") }
+    private val fCorpo by lazy { fonte("Archivo.ttf", "'wght' 500, 'wdth' 100") }
+    private val fMono by lazy { fonte("JetBrainsMono.ttf", "'wght' 500") }
+    private val fMonoForte by lazy { fonte("JetBrainsMono.ttf", "'wght' 700") }
+
+    private fun fonte(arquivo: String, eixos: String): Typeface = try {
+        Typeface.Builder(assets, "fonts/$arquivo").setFontVariationSettings(eixos).build()
+    } catch (_: Exception) {
+        if (arquivo.startsWith("Jet")) Typeface.MONOSPACE else Typeface.DEFAULT
+    }
 
     private val db by lazy { Db.get(this) }
     private val io = Executors.newSingleThreadExecutor()
@@ -350,11 +374,11 @@ class MainActivity : ComponentActivity() {
             eNotas.setText(v.notas)
             vDesde.text = "Em viagem desde ${Fmt.dataHora(v.inicio)}"
             vRota.text = SpannableStringBuilder().apply {
-                append(v.origem)
+                append(v.origem.uppercase())
                 val i = length
                 append("  →  ")
                 setSpan(ForegroundColorSpan(laranja), i, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                append(v.destino)
+                append(v.destino.uppercase())
             }
         }
         tick = 0
@@ -406,7 +430,7 @@ class MainActivity : ComponentActivity() {
     private fun renderSync() {
         if (!Conta.logado(this)) {
             numPendentes = db.pendentes().size
-            pinta(chip, if (numPendentes > 0) "⟳ $numPendentes pendente${if (numPendentes > 1) "s" else ""} · entre" else "Não conectado", amarelo)
+            pinta(chip, if (numPendentes > 0) "⟳ $numPendentes PENDENTE${if (numPendentes > 1) "S" else ""} · ENTRE" else "● NÃO CONECTADO", amarelo, claro)
             rodape.text = "Entre com seu usuário e PIN. As viagens ficam guardadas no celular e são enviadas depois.\nVersão $versao"
             return
         }
@@ -414,11 +438,11 @@ class MainActivity : ComponentActivity() {
         val erro = Conta.erro(this)
         val ult = Conta.ultimaSync(this)
         when {
-            Sync.executando -> pinta(chip, "⟳ Enviando…", textoSec)
-            numPendentes > 0 && erro.isNotEmpty() -> pinta(chip, "⟳ $numPendentes pendente${if (numPendentes > 1) "s" else ""} · sem conexão", amarelo)
-            numPendentes > 0 -> pinta(chip, "⟳ $numPendentes pendente${if (numPendentes > 1) "s" else ""}", amarelo)
-            erro.isNotEmpty() -> pinta(chip, "Sem conexão", amarelo)
-            else -> pinta(chip, "✓ Enviado ${if (ult > 0) Fmt.hora(ult) else ""}", verde)
+            Sync.executando -> pinta(chip, "⟳ ENVIANDO…", claroSec, claro)
+            numPendentes > 0 && erro.isNotEmpty() -> pinta(chip, "⟳ $numPendentes PENDENTE${if (numPendentes > 1) "S" else ""} · SEM CONEXÃO", amarelo, claro)
+            numPendentes > 0 -> pinta(chip, "⟳ $numPendentes PENDENTE${if (numPendentes > 1) "S" else ""}", amarelo, claro)
+            erro.isNotEmpty() -> pinta(chip, "● SEM CONEXÃO", amarelo, claro)
+            else -> pinta(chip, "✓ ENVIADO ${if (ult > 0) Fmt.hora(ult) else ""}", verde, claro)
         }
         rodape.text = buildString {
             append("Conectado como ").append(Conta.usuario(this@MainActivity))
@@ -432,7 +456,7 @@ class MainActivity : ComponentActivity() {
         listaRecentes.removeAllViews()
         val lista = db.recentes(10)
         if (lista.isEmpty()) {
-            listaRecentes.addView(rotulo("Nenhuma viagem encerrada ainda.", 14f))
+            listaRecentes.addView(paragrafo("Nenhuma viagem encerrada ainda."))
             return
         }
         for (v in lista) {
@@ -442,51 +466,46 @@ class MainActivity : ComponentActivity() {
                 setPadding(0, dp(10), 0, dp(10))
             }
             val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(txt("${v.origem} → ${v.destino}", 15f, texto).apply { maxLines = 1 })
+            info.addView(txt("${v.origem} → ${v.destino}", 15f, texto).apply { maxLines = 1; typeface = fCorpo })
             val km = if (v.kmFinal != null && v.kmInicial != null) " · ${Fmt.km((v.kmFinal ?: 0.0) - (v.kmInicial ?: 0.0))} km" else ""
-            info.addView(txt("${Fmt.dataHora(v.inicio)} · ${Fmt.duracao(v.fim - v.inicio)}$km", 13f, textoSec))
+            info.addView(txt("${Fmt.dataHora(v.inicio)} · ${Fmt.duracao(v.fim - v.inicio)}$km", 12f, textoSec).apply { typeface = fMono })
             linha.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val ok = !db.pendente(v)
-            linha.addView(txt(if (ok) "✓ enviada" else "⟳ pendente", 13f, if (ok) verde else amarelo))
+            linha.addView(txt("", 11f, texto).apply {
+                typeface = fMono; letterSpacing = 0.08f
+                pinta(this, if (ok) "✓ ENVIADA" else "⟳ PENDENTE", if (ok) verde else amarelo)
+            })
             listaRecentes.addView(linha)
+            listaRecentes.addView(View(this).apply { setBackgroundColor(borda) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         }
     }
 
     // ---------- montagem da tela (sem XML) ----------
 
     private fun montarTela() {
-        val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(grafite) }
+        val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(chumbo) }
 
         // topo: marca + situação do envio
         val topo = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        val idLogo = resources.getIdentifier("logo", "drawable", packageName)
-        if (idLogo != 0) {
-            topo.addView(ImageView(this).apply { setImageResource(idLogo); adjustViewBounds = true },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)))
-        } else {
-            topo.addView(TextView(this).apply {
-                text = SpannableStringBuilder("IW8\nCONSTRUMAQ").apply {
-                    setSpan(ForegroundColorSpan(laranja), 4, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                setTextColor(texto); textSize = 15f; setTypeface(typeface, Typeface.BOLD); setLineSpacing(0f, 0.9f)
-            })
-        }
-        topo.addView(txt("Controle do\nCaminhão", 12f, textoSec).apply { setPadding(dp(12), 0, 0, 0) })
+        // Logotipo oficial em versão negativa sobre chumbo (P-07: não recolorir nem distorcer).
+        topo.addView(ImageView(this).apply { setImageResource(R.drawable.logotipo); adjustViewBounds = true },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(22)))
         topo.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        chip = txt("…", 12f, textoSec).apply {
-            background = fundo(grafiteClaro, 999)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+        chip = txt("…", 11f, claro).apply {
+            typeface = fMono; letterSpacing = 0.06f
+            background = fundo(chumbo, 0, bordaEscura)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
             setOnClickListener { enviarAgora(true) }
         }
         topo.addView(chip)
         raiz.addView(topo)
         raiz.addView(View(this).apply { setBackgroundColor(laranja) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
 
-        val scroll = ScrollView(this).apply { setBackgroundColor(grafiteEsc); isFillViewport = true }
+        val scroll = ScrollView(this).apply { setBackgroundColor(base); isFillViewport = true }
         val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(40)) }
         scroll.addView(c)
         raiz.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -494,7 +513,7 @@ class MainActivity : ComponentActivity() {
         // entrar (usuário + PIN)
         cardLogin = card(c)
         titulo(cardLogin, "Entrar")
-        cardLogin.addView(rotulo("Use o usuário e o PIN que o escritório te entregou.", 14f))
+        cardLogin.addView(paragrafo("Use o usuário e o PIN que o escritório te entregou."))
         lUsuario = campo(cardLogin, "Usuário", "Ex.: joao.silva").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         }
@@ -502,7 +521,7 @@ class MainActivity : ComponentActivity() {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             filters = arrayOf(android.text.InputFilter.LengthFilter(6))
         }
-        lErro = txt("", 14f, vermelho).apply { setPadding(0, dp(8), 0, 0) }
+        lErro = txt("", 14f, vermelho).apply { typeface = fCorpo; setPadding(0, dp(8), 0, 0) }
         cardLogin.addView(lErro)
         lBotao = botao("Entrar", true) { aoEntrar() }
         cardLogin.addView(lBotao)
@@ -510,7 +529,7 @@ class MainActivity : ComponentActivity() {
         // nova viagem
         cardNova = card(c)
         titulo(cardNova, "Nova viagem")
-        vQuem = txt("", 15f, textoSec)
+        vQuem = txt("", 11f, textoSec).apply { typeface = fMono; letterSpacing = 0.08f; isAllCaps = true }
         cardNova.addView(vQuem)
         nOrigem = campo(cardNova, "Origem")
         nDestino = campo(cardNova, "Destino")
@@ -522,11 +541,11 @@ class MainActivity : ComponentActivity() {
 
         // viagem em andamento
         cardViagem = card(c)
-        vDesde = txt("", 15f, textoSec)
+        vDesde = txt("", 11f, textoSec).apply { typeface = fMono; letterSpacing = 0.08f; isAllCaps = true }
         cardViagem.addView(vDesde)
-        vTempo = txt("00:00:00", 46f, texto).apply { setTypeface(Typeface.MONOSPACE, Typeface.BOLD) }
+        vTempo = txt("00:00:00", 48f, texto).apply { typeface = fMonoForte; setPadding(0, dp(4), 0, dp(2)) }
         cardViagem.addView(vTempo)
-        vRota = txt("", 17f, texto)
+        vRota = txt("", 20f, texto).apply { typeface = fTitulo }
         cardViagem.addView(vRota)
         val l1 = linha(cardViagem)
         vGps = caixa(l1, "GPS")
@@ -534,8 +553,9 @@ class MainActivity : ComponentActivity() {
         val l2 = linha(cardViagem)
         vPontos = caixa(l2, "Pontos gravados")
         vUltimo = caixa(l2, "Último registro")
-        avisoGps = txt("", 14f, Color.parseColor("#FFC9C2")).apply {
-            background = fundo(Color.parseColor("#3A2522"), 8, vermelho)
+        avisoGps = txt("", 14f, erroTxt).apply {
+            typeface = fCorpo
+            background = fundo(painel, 0, erroBorda)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             visibility = View.GONE
             setOnClickListener {
@@ -550,7 +570,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         cardViagem.addView(avisoGps, margem(top = 12))
-        cardViagem.addView(rotulo("Pode bloquear o celular: o GPS continua gravando enquanto aparecer a notificação “Viagem em andamento”.", 13f))
+        cardViagem.addView(paragrafo("Pode bloquear o celular: o GPS continua gravando enquanto aparecer a notificação “Viagem em andamento”."))
         avisoBateriaViagem = avisoBateria(cardViagem)
 
         cardEncerrar = card(c)
@@ -574,7 +594,7 @@ class MainActivity : ComponentActivity() {
         listaRecentes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         cardLista.addView(listaRecentes)
 
-        rodape = txt("", 12f, textoSec)
+        rodape = txt("", 11f, textoFraco).apply { typeface = fMono; setLineSpacing(0f, 1.3f); setPadding(dp(2), dp(4), 0, 0) }
         c.addView(rodape)
         c.addView(link("Sair / trocar de motorista") { aoSair() })
 
@@ -605,25 +625,42 @@ class MainActivity : ComponentActivity() {
         text = t; textSize = tam; setTextColor(cor)
     }
 
-    private fun rotulo(t: String, tam: Float = 13f) = txt(t, tam, textoSec).apply { setPadding(0, dp(10), 0, dp(4)) }
+    /** Rótulo de campo: N5 — mono, caixa alta, espaçado. */
+    private fun rotulo(t: String) = txt(t, 11f, textoSec).apply {
+        typeface = fMono; letterSpacing = 0.08f; isAllCaps = true
+        setPadding(0, dp(14), 0, dp(6))
+    }
 
-    private fun pinta(v: TextView, t: String, cor: Int) {
-        v.text = t
-        v.setTextColor(cor)
+    /** Texto corrido: N3 — Archivo, caixa normal. */
+    private fun paragrafo(t: String) = txt(t, 14f, textoSec).apply {
+        typeface = fCorpo; setLineSpacing(0f, 1.25f); setPadding(0, dp(8), 0, dp(4))
+    }
+
+    /** Escreve um estado. Atenção (laranja) pinta só o marcador (●, ⟳); o texto fica legível. */
+    private fun pinta(v: TextView, t: String, cor: Int, tinta: Int = texto) {
+        if (cor == laranja && t.isNotEmpty()) {
+            v.text = SpannableStringBuilder(t).apply {
+                setSpan(ForegroundColorSpan(laranja), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            v.setTextColor(tinta)
+        } else {
+            v.text = t
+            v.setTextColor(if (cor == texto) tinta else cor)
+        }
     }
 
     private fun card(pai: LinearLayout): LinearLayout {
         val l = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = fundo(grafite, 12, grafiteClaro)
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+            background = fundo(painel, 0, borda)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
         }
         pai.addView(l, margem(bottom = 14))
         return l
     }
 
     private fun titulo(pai: LinearLayout, t: String) {
-        pai.addView(txt(t, 18f, texto).apply { setTypeface(typeface, Typeface.BOLD); setPadding(0, 0, 0, dp(4)) })
+        pai.addView(txt(t, 22f, texto).apply { typeface = fTitulo; isAllCaps = true; letterSpacing = 0.02f; setPadding(0, 0, 0, dp(2)) })
     }
 
     private fun campo(pai: LinearLayout, rot: String, dica: String = "", numero: Boolean = false, multi: Boolean = false): EditText {
@@ -631,10 +668,11 @@ class MainActivity : ComponentActivity() {
         val e = EditText(this).apply {
             id = View.generateViewId()
             hint = dica
-            setHintTextColor(Color.parseColor("#6B737A"))
+            setHintTextColor(textoFraco)
             setTextColor(texto)
             textSize = 17f
-            background = fundo(grafiteEsc, 8, grafiteClaro)
+            typeface = fCorpo
+            background = fundo(base, 0, borda)
             setPadding(dp(12), dp(12), dp(12), dp(12))
             inputType = when {
                 numero -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -652,17 +690,20 @@ class MainActivity : ComponentActivity() {
 
     private fun botao(t: String, principal: Boolean, acao: () -> Unit) = Button(this).apply {
         text = t
-        isAllCaps = false
-        textSize = if (principal) 18f else 16f
-        setTextColor(if (principal) Color.WHITE else texto)
-        setTypeface(typeface, Typeface.BOLD)
-        background = fundo(if (principal) laranja else grafiteClaro, 10)
+        // Botão do DS: mono, caixa alta, canto vivo. Sobre laranja o texto é SEMPRE preto (C-02).
+        isAllCaps = true
+        textSize = if (principal) 15f else 13f
+        letterSpacing = 0.08f
+        typeface = fMonoForte
+        setTextColor(texto)
+        background = if (principal) fundo(laranja, 0) else fundo(Color.TRANSPARENT, 0, cinza)
         stateListAnimator = null
         minHeight = dp(56)
         setOnClickListener { acao() }
     }.also { it.layoutParams = margem(top = 16) }
 
-    private fun link(t: String, acao: () -> Unit) = txt(t, 14f, textoSec).apply {
+    private fun link(t: String, acao: () -> Unit) = txt(t, 12f, textoSec).apply {
+        typeface = fMono
         paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
         gravity = Gravity.CENTER
         setPadding(0, dp(14), 0, dp(6))
@@ -678,11 +719,11 @@ class MainActivity : ComponentActivity() {
     private fun caixa(pai: LinearLayout, tit: String): TextView {
         val b = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = fundo(grafiteEsc, 8)
+            background = fundo(elevado, 0)
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
-        b.addView(txt(tit, 12f, textoSec))
-        val v = txt("—", 16f, texto).apply { setTypeface(typeface, Typeface.BOLD) }
+        b.addView(txt(tit, 10f, textoFraco).apply { typeface = fMono; letterSpacing = 0.08f; isAllCaps = true })
+        val v = txt("—", 15f, texto).apply { typeface = fMonoForte }
         b.addView(v)
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
         pai.addView(b, lp)
@@ -692,11 +733,12 @@ class MainActivity : ComponentActivity() {
     private fun avisoBateria(pai: LinearLayout): View {
         val b = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = fundo(Color.parseColor("#3B2A1F"), 8, laranja)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            // Destaque máximo (ETQ-A): bloco laranja com texto preto.
+            background = fundo(laranja, 0)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
         }
-        b.addView(txt("O celular pode desligar o GPS para economizar bateria. Toque em “Liberar” e escolha Permitir.", 14f, Color.parseColor("#FFD2B5")))
-        b.addView(botao("Liberar uso em segundo plano", false) { pedirBateria() })
+        b.addView(txt("O celular pode desligar o GPS para economizar bateria. Toque em “Liberar” e escolha Permitir.", 14f, texto).apply { typeface = fCorpo })
+        b.addView(botao("Liberar uso em segundo plano", false) { pedirBateria() }.apply { background = fundo(Color.TRANSPARENT, 0, texto) })
         pai.addView(b, margem(top = 14))
         return b
     }
@@ -706,12 +748,12 @@ class MainActivity : ComponentActivity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     private fun alerta(titulo: String, msg: String) {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
             .setTitle(titulo).setMessage(msg).setPositiveButton("OK", null).show()
     }
 
     private fun confirmar(titulo: String, msg: String, rotuloSim: String, acao: () -> Unit) {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
             .setTitle(titulo).setMessage(msg)
             .setPositiveButton(rotuloSim) { _, _ -> acao() }
             .setNegativeButton("Voltar", null)

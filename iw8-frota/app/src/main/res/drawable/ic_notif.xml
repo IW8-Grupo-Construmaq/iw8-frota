@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone da notificação: símbolo IW8 em silhueta branca (o Android exige ícone de uma cor). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
+    android:viewportWidth="120" android:viewportHeight="120">
     <path android:fillColor="#FFFFFFFF"
-        android:pathData="M2,6h12v9h-12z M15,9h4l3,3.5v2.5h-7z M2,15h20v1.5h-20z M5,18a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z M15,18a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z" />
+        android:pathData="M0 0H90Q120 0 120 30V120H0ZM30 15V45H90V15ZM30 75V105H90V75Z" />
 </vector>

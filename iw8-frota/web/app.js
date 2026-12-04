@@ -109,10 +109,10 @@ function filtradas() {
     (!q2 || [v.origem, v.destino, v.carga, v.notas, v.motorista, nomeVeiculo(v.veiculo_id)].join(' ').toLowerCase().includes(q2)));
 }
 function situacao(v) {
-  if (v.excluida_em) return '<span class="badge del">Excluída</span>';
+  if (v.excluida_em) return '<span class="badge del">✕ Excluída</span>';
   if (v.status !== 'concluida') return '<span class="badge and">● Em viagem</span>';
   if (v.fonte === 'escritorio') return '<span class="badge esc">Lançada no escritório</span>';
-  return '<span class="badge ok">Concluída</span>';
+  return '<span class="badge ok">✓ Concluída</span>';
 }
 function renderLista() {
   const motSel = $('fMot').value, veiSel = $('fVei').value;
@@ -269,8 +269,8 @@ function desenharMapa(v, manterVista) {
   const cor = getComputedStyle(document.documentElement).getPropertyValue('--laranja').trim() || '#f25c05';
   const pl = L.polyline(linha, { color: cor, weight: 4, opacity: .9 }).addTo(mapa);
   const ini = v.pontos[0], fim = v.pontos[v.pontos.length - 1];
-  L.circleMarker([ini.lat, ini.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#1f8a3b', fillOpacity: 1 }).addTo(mapa).bindTooltip('Início ' + hora(ini.t));
-  L.circleMarker([fim.lat, fim.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#2b2f33', fillOpacity: 1 }).addTo(mapa).bindTooltip((v.status === 'concluida' ? 'Fim ' : 'Última posição ') + hora(fim.t));
+  L.circleMarker([ini.lat, ini.lon], { radius: 7, color: '#F2F1EE', weight: 2, fillColor: '#141516', fillOpacity: 1 }).addTo(mapa).bindTooltip('Início ' + hora(ini.t));
+  L.circleMarker([fim.lat, fim.lon], { radius: 7, color: '#F2F1EE', weight: 2, fillColor: '#6E7377', fillOpacity: 1 }).addTo(mapa).bindTooltip((v.status === 'concluida' ? 'Fim ' : 'Última posição ') + hora(fim.t));
   v.paradas.forEach((p, i) => {
     L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<span class="marc">${i + 1}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
       .addTo(mapa).bindPopup(`<b>${esc(p.local || 'Parada ' + (i + 1))}</b><br>${hora(p.inicio)} – ${p.em_andamento ? 'agora' : hora(p.fim)}<br>Parado: <b>${dur(p.minutos)}</b>`);
@@ -396,7 +396,7 @@ async function carregarPessoas() {
     <td><b>${esc(p.nome)}</b>${p.id === eu.id ? ' <span class="sec-txt">(você)</span>' : ''}</td>
     <td>${p.papel === 'motorista' ? 'Motorista' : 'Escritório'}</td>
     <td>${esc(p.usuario || p.email || '')}</td>
-    <td>${p.ativo ? '<span class="badge ok">Ativo</span>' : '<span class="badge del">Desativado</span>'}</td>
+    <td>${p.ativo ? '<span class="badge ok">✓ Ativo</span>' : '<span class="badge del">✕ Desativado</span>'}</td>
     <td>${data(p.criado_em)}</td>
     <td style="text-align:right;white-space:nowrap">
       <button class="btn sec peq" data-senha="${esc(p.id)}">${p.papel === 'motorista' ? 'Novo PIN' : 'Nova senha'}</button>
@@ -456,7 +456,7 @@ $('tbPessoas').onclick = async e => {
 async function carregarVeiculos(silencioso) {
   try { veiculos = await q(sb.from('veiculos').select('*').order('placa')); } catch (e) { if (!silencioso) toast(e.message); return; }
   $('tbVeiculos').innerHTML = veiculos.length ? veiculos.map(v => `<tr class="${v.ativo ? '' : 'inativo'}"><td><b>${esc(v.placa)}</b></td><td>${esc(v.descricao)}</td>
-    <td>${v.ativo ? '<span class="badge ok">Em uso</span>' : '<span class="badge esc">Fora de uso</span>'}</td>
+    <td>${v.ativo ? '<span class="badge ok">✓ Em uso</span>' : '<span class="badge esc">Fora de uso</span>'}</td>
     <td style="text-align:right"><button class="btn sec peq" data-vei="${esc(v.id)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? 'Tirar de uso' : 'Voltar a usar'}</button></td></tr>`).join('')
     : '<tr><td colspan="4" class="vazio">Nenhum veículo cadastrado.</td></tr>';
 }

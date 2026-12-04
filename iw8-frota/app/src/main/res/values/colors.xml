@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- IW8 design system (prancha C-01): paleta fechada de 5 cores + rampa clara. -->
 <resources>
     <color name="laranja">#F25C05</color>
-    <color name="grafite">#2B2F33</color>
-    <color name="grafite_esc">#1F2326</color>
+    <color name="chumbo">#2E3134</color>
+    <color name="preto">#141516</color>
+    <color name="cinza">#6E7377</color>
+    <color name="branco_tecnico">#F2F1EE</color>
 </resources>

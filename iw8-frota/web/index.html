@@ -6,100 +6,132 @@
 <title>Controle de Frota — IW8 Construmaq</title>
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="tokens.css">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:var(--fundo);color:var(--texto);font-family:var(--fonte);font-size:14px}
-  header{background:var(--grafite);color:#fff;display:flex;align-items:center;gap:18px;padding:0 22px;height:62px;border-bottom:4px solid var(--laranja)}
-  .marca{font-weight:800;font-size:20px;letter-spacing:.5px;white-space:nowrap} .marca b{color:var(--laranja)}
-  .titulo{font-size:15px;color:#cfd5da;border-left:1px solid #4a5056;padding-left:16px;white-space:nowrap}
-  nav{display:flex;gap:2px;margin-left:16px;height:100%;overflow-x:auto}
-  nav button{background:none;border:0;color:#cfd5da;font:inherit;font-size:14px;padding:0 12px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-4px;white-space:nowrap}
-  nav button:hover{color:#fff}
-  nav button.ativo{color:#fff;border-bottom-color:#fff;font-weight:600}
-  header .dir{margin-left:auto;display:flex;align-items:center;gap:10px;white-space:nowrap}
-  #quem{color:#cfd5da;font-size:13px}
-  main{padding:20px 22px;max-width:1500px;margin:0 auto}
-  .btn{text-decoration:none;display:inline-block;background:var(--laranja);color:#fff;border:0;border-radius:6px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
-  .btn:hover{background:var(--laranja-esc)}
-  .btn:disabled{opacity:.6;cursor:wait}
-  .btn.sec{background:var(--branco);color:var(--texto);border:1px solid var(--borda);font-weight:500}
-  .btn.sec:hover{border-color:var(--laranja);color:var(--laranja)}
-  .btn.perigo{background:var(--branco);color:var(--erro);border:1px solid #e8c2bd;font-weight:500}
-  .btn.peq{padding:5px 10px;font-size:13px}
-  .btn.topo{background:transparent;color:#cfd5da;border:1px solid #4a5056;font-weight:500;padding:6px 12px}
-  .filtros{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;background:var(--branco);padding:14px 16px;border-radius:var(--raio);border:1px solid var(--borda)}
-  .filtros label,.form label{display:block;font-size:12px;color:var(--texto-sec);margin-bottom:4px}
-  input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--borda);border-radius:6px;background:#fff;color:var(--texto)}
-  input:focus,select:focus,textarea:focus{outline:2px solid var(--laranja);border-color:transparent}
-  .chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--texto-sec);padding-bottom:8px}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--surface-base);color:var(--text-primary);font-family:var(--font-body);font-size:15px;line-height:1.5}
+  /* topo: bloco chumbo estrutural + filete laranja de 3px (único destaque) */
+  header{background:var(--surface-inverse);color:var(--text-on-inverse);display:flex;align-items:center;gap:20px;padding:0 24px;height:64px;border-bottom:3px solid var(--accent)}
+  .logo{display:block;height:24px;width:auto;flex:none}
+  .titulo{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-on-inverse-2);border-left:1px solid var(--border-inverse);padding-left:16px;white-space:nowrap}
+  nav{display:flex;gap:0;margin-left:8px;height:100%;overflow-x:auto}
+  nav button{background:none;border:0;color:var(--text-on-inverse-2);font-family:var(--font-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;padding:0 14px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-3px;white-space:nowrap}
+  nav button:hover{color:var(--text-on-inverse)}
+  nav button.ativo{color:var(--text-on-inverse);border-bottom-color:var(--text-on-inverse)}
+  header .dir{margin-left:auto;display:flex;align-items:center;gap:12px;white-space:nowrap}
+  #quem{color:var(--text-on-inverse-2);font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase}
+  main{padding:24px;max-width:1500px;margin:0 auto}
+  h2,h3{font-family:var(--font-display);font-stretch:var(--font-condensed);font-weight:700;text-transform:uppercase;letter-spacing:.02em;line-height:1.15}
+  /* botões (Button do DS): mono, caixa alta, canto vivo; primário laranja com texto preto */
+  .btn{text-decoration:none;display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:var(--text-on-orange);border:0;border-radius:var(--radius-none);padding:13px 22px;font-family:var(--font-mono);font-weight:500;font-size:12px;letter-spacing:.08em;text-transform:uppercase;line-height:1;cursor:pointer;white-space:nowrap}
+  .btn:disabled{opacity:.55;cursor:wait}
+  .btn.sec{background:transparent;color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--iw8-cinza)}
+  .btn.sec:hover{box-shadow:inset 0 0 0 1px var(--text-primary)}
+  .btn.perigo{background:transparent;color:var(--danger-ink);box-shadow:inset 0 0 0 1px var(--danger)}
+  .btn.peq{padding:9px 14px;font-size:11px}
+  .btn.topo{background:transparent;color:var(--text-on-inverse);box-shadow:inset 0 0 0 1px var(--border-inverse);padding:10px 14px;font-size:11px}
+  .btn.topo:hover{box-shadow:inset 0 0 0 1px var(--text-on-inverse-2)}
+  .filtros{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;background:var(--surface-panel);padding:16px 18px;border:1px solid var(--border)}
+  .filtros label,.form label{display:block;font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary);margin-bottom:6px}
+  input,select,textarea{font:inherit;font-size:15px;padding:9px 11px;border:1px solid var(--border);border-radius:var(--radius-none);background:var(--surface-panel);color:var(--text-primary)}
+  input::placeholder,textarea::placeholder{color:var(--text-muted)}
+  input:not([type=checkbox]),select{height:42px}
+  .filtros .btn{height:42px}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  input[type=checkbox]{accent-color:var(--iw8-preto);width:16px;height:16px}
+  .chk{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary);padding-bottom:11px}
   .filtros .esp{flex:1}
-  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
-  .kpi{background:var(--branco);border:1px solid var(--borda);border-radius:var(--raio);padding:14px 16px;border-left:4px solid var(--laranja)}
-  .kpi small{color:var(--texto-sec);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
-  .kpi div{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
-  .tabela{background:var(--branco);border:1px solid var(--borda);border-radius:var(--raio);overflow:auto}
+  /* indicadores (StatTile, A-03): valor em mono, rótulo N5 */
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:18px 0;border:1px solid var(--border);background:var(--surface-panel)}
+  .kpi{padding:16px 20px;border-left:1px solid var(--border)}
+  .kpi:first-child{border-left:0}
+  .kpi small{display:block;font-family:var(--font-mono);color:var(--text-muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .kpi div{font-family:var(--font-mono);font-size:30px;font-weight:500;margin-top:6px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  /* tabelas: dado técnico (N4, mono) */
+  .tabela{background:var(--surface-panel);border:1px solid var(--border);overflow:auto}
   table{border-collapse:collapse;width:100%}
-  th{background:var(--grafite);color:#fff;text-align:left;font-weight:600;font-size:12.5px;padding:10px 12px;white-space:nowrap;position:sticky;top:0}
-  td{padding:9px 12px;border-bottom:1px solid #eceff1;vertical-align:middle}
-  tbody tr:hover{background:var(--laranja-suave)}
+  th{background:var(--surface-inverse);color:var(--text-on-inverse);text-align:left;font-family:var(--font-mono);font-weight:500;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:11px 12px;white-space:nowrap;position:sticky;top:0}
+  td{padding:10px 12px;border-bottom:1px solid var(--border-subtle);vertical-align:middle;font-family:var(--font-mono);font-size:13px;letter-spacing:.02em}
+  td b{font-weight:700}
+  tbody tr:hover{background:var(--surface-raised)}
   tr.clic{cursor:pointer}
-  tr.inativo td{color:var(--texto-sec)}
+  tr.inativo td{color:var(--text-muted)}
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
-  .badge.and{background:#fff1e8;color:var(--laranja-esc)} .badge.ok{background:#e6f4ea;color:var(--ok)}
-  .badge.esc{background:#eceff1;color:var(--texto-sec)} .badge.del{background:#fbe9e7;color:var(--erro)}
-  .sec-txt{color:var(--texto-sec);font-size:12.5px}
-  .vazio{padding:40px;text-align:center;color:var(--texto-sec)}
-  .painel{background:var(--branco);border:1px solid var(--borda);border-radius:var(--raio);padding:18px 20px;margin-bottom:16px}
-  .painel h2{margin:0 0 12px;font-size:17px}
-  .painel p{line-height:1.5;margin:6px 0}
-  .passos li{margin-bottom:12px;line-height:1.5}
-  .grade2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  #fundo{position:fixed;inset:0;background:rgba(20,22,25,.45);display:none;z-index:40}
-  #gaveta{position:fixed;top:0;right:0;bottom:0;width:min(980px,96vw);background:var(--fundo);z-index:41;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.25)}
+  /* marcadores de estado: mono, caixa alta, ✓ / ✕ (sem verde nem amarelo) */
+  .badge{display:inline-block;padding:4px 8px;font-family:var(--font-mono);font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;border-radius:var(--radius-none)}
+  .badge.and{background:var(--accent);color:var(--text-on-orange)}
+  .badge.ok{color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--iw8-cinza)}
+  .badge.esc{color:var(--text-secondary);background:var(--surface-deep)}
+  .badge.del{color:var(--danger-ink);box-shadow:inset 0 0 0 1px var(--danger)}
+  .sec-txt{color:var(--text-secondary);font-size:13.5px}
+  td .sec-txt{font-size:12px}
+  .vazio{padding:44px;text-align:center;color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+  .painel{background:var(--surface-panel);border:1px solid var(--border);padding:20px 22px;margin-bottom:18px}
+  .painel h2{margin:0 0 12px;font-size:22px}
+  .painel p{line-height:1.55;margin:6px 0}
+  .passos{padding-left:20px}
+  .passos li{margin-bottom:12px;line-height:1.55}
+  .passos li::marker{font-family:var(--font-mono);color:var(--text-muted)}
+  .grade2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  /* gaveta de detalhe da viagem */
+  #fundo{position:fixed;inset:0;background:rgba(20,21,22,.5);display:none;z-index:40}
+  #gaveta{position:fixed;top:0;right:0;bottom:0;width:min(980px,96vw);background:var(--surface-base);z-index:41;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;border-left:1px solid var(--border)}
   body.aberta #fundo{display:block} body.aberta #gaveta{transform:none}
-  .g-topo{background:var(--grafite);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:12px;border-bottom:4px solid var(--laranja)}
-  .g-topo h2{margin:0;font-size:18px;font-weight:600} .g-topo h2 span{color:var(--laranja);margin:0 8px}
-  .g-topo .x{margin-left:auto;background:none;border:0;color:#fff;font-size:26px;cursor:pointer;line-height:1}
-  .g-corpo{overflow:auto;padding:18px 20px;flex:1}
-  .form{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 14px}
+  .g-topo{background:var(--surface-inverse);color:var(--text-on-inverse);padding:16px 22px;display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--accent)}
+  .g-topo h2{margin:0;font-size:22px} .g-topo h2 span{color:var(--accent);margin:0 10px}
+  .g-topo .x{margin-left:auto;background:none;border:0;color:var(--text-on-inverse);font-size:28px;cursor:pointer;line-height:1;font-family:var(--font-mono)}
+  .g-corpo{overflow:auto;padding:20px 22px;flex:1}
+  .form{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 16px}
   .form .l2{grid-column:span 2} .form .l4{grid-column:span 4}
   .form input,.form textarea,.form select{width:100%}
-  .acoes{display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap}
-  .mini{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0}
-  .mini div{background:var(--branco);border:1px solid var(--borda);border-radius:6px;padding:10px 12px}
-  .mini small{display:block;color:var(--texto-sec);font-size:11.5px;text-transform:uppercase}
-  .mini b{font-size:17px;font-variant-numeric:tabular-nums}
-  #mapa{height:340px;border-radius:var(--raio);border:1px solid var(--borda);background:#dfe3e6;margin-bottom:14px}
-  .mapa-off{display:flex;align-items:center;justify-content:center;color:var(--texto-sec);height:100%;text-align:center;padding:20px}
-  .rot{width:100%;min-width:160px;padding:5px 8px}
-  .rot.conh{color:var(--ok)}
-  .marc{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--laranja);color:#fff;font-weight:700;font-size:12px}
-  #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--grafite);color:#fff;padding:11px 18px;border-radius:var(--raio);transition:transform .2s;z-index:90;border-left:4px solid var(--laranja);max-width:90vw}
+  .acoes{display:flex;gap:10px;margin-top:16px;align-items:center;flex-wrap:wrap}
+  .mini{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin:16px 0;border:1px solid var(--border);background:var(--surface-panel)}
+  .mini div{padding:12px 14px;border-left:1px solid var(--border)}
+  .mini div:first-child{border-left:0}
+  .mini small{display:block;font-family:var(--font-mono);color:var(--text-muted);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .mini b{font-family:var(--font-mono);font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
+  #mapa{height:360px;border:1px solid var(--border);background:var(--surface-deep);margin-bottom:16px}
+  .mapa-off{display:flex;align-items:center;justify-content:center;color:var(--text-secondary);height:100%;text-align:center;padding:20px;font-family:var(--font-mono);font-size:12px;letter-spacing:.04em}
+  .rot{width:100%;min-width:170px;padding:6px 9px;font-family:var(--font-body);font-size:14px}
+  .rot.conh{box-shadow:inset 3px 0 0 var(--text-primary)}
+  .marc{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;background:var(--accent);color:var(--text-on-orange);font-family:var(--font-mono);font-weight:700;font-size:11px}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--surface-inverse);color:var(--text-on-inverse);padding:13px 18px;transition:transform .2s;z-index:90;border-left:3px solid var(--accent);max-width:90vw;font-family:var(--font-mono);font-size:12.5px;letter-spacing:.03em}
   #toast.vis{transform:translate(-50%,0)}
-  #modal{position:fixed;inset:0;background:rgba(20,22,25,.5);display:none;align-items:center;justify-content:center;z-index:50}
+  #modal{position:fixed;inset:0;background:rgba(20,21,22,.55);display:none;align-items:center;justify-content:center;z-index:50}
   #modal.vis{display:flex}
-  #modal .caixa{background:var(--branco);border-radius:10px;padding:20px 22px;width:min(680px,94vw);border-top:4px solid var(--laranja);max-height:92vh;overflow:auto}
-  #modal h3{margin:0 0 12px}
-  #login{position:fixed;inset:0;background:var(--grafite-esc);z-index:80;display:flex;align-items:center;justify-content:center}
-  #login .caixa{background:var(--branco);border-radius:10px;padding:28px 30px;width:min(400px,92vw);border-top:5px solid var(--laranja)}
-  #login h2{margin:0 0 6px} #login input{width:100%;margin:6px 0 10px;font-size:16px;padding:10px 12px}
-  #login .btn{width:100%;padding:11px;margin-top:4px}
-  #login .marca{color:var(--grafite);font-size:22px;margin-bottom:14px}
-  .link{background:none;border:0;color:var(--texto-sec);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px;padding:10px 0 0}
-  .qr{background:#fff;border:1px solid var(--borda);border-radius:var(--raio);padding:14px;text-align:center;width:300px}
-  .qr img{width:240px;height:240px;image-rendering:pixelated}
-  .ok-txt{color:var(--ok)} .erro-txt{color:var(--erro)}
+  #modal .caixa{background:var(--surface-panel);padding:22px 24px;width:min(680px,94vw);border-top:3px solid var(--accent);max-height:92vh;overflow:auto}
+  #modal h3{margin:0 0 14px;font-size:22px}
+  /* entrada: ilha clara sobre bloco chumbo */
+  #login{position:fixed;inset:0;background:var(--surface-inverse);z-index:80;display:flex;align-items:center;justify-content:center}
+  #login .caixa{background:var(--surface-panel);padding:30px 32px;width:min(420px,92vw);border-top:3px solid var(--accent)}
+  #login h2{margin:18px 0 4px;font-size:28px}
+  #login input{width:100%;margin:6px 0 10px;font-size:16px;padding:11px 12px}
+  #login .btn{width:100%;justify-content:center;padding:15px;margin-top:6px}
+  #login .logo{height:28px}
+  .link{background:none;border:0;color:var(--text-secondary);text-decoration:underline;cursor:pointer;font-family:var(--font-mono);font-size:11.5px;letter-spacing:.04em;padding:12px 0 0}
+  .qr{background:var(--surface-panel);border:1px solid var(--border);padding:16px;text-align:center;width:300px}
+  .qr b{font-family:var(--font-mono);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase}
+  .qr img{width:240px;height:240px;image-rendering:pixelated;margin:10px 0}
+  .qr .sec-txt{font-family:var(--font-mono);font-size:11.5px}
+  .ok-txt{color:var(--text-primary)} .erro-txt{color:var(--danger-ink)}
   [hidden]{display:none!important}
   @media (max-width:1450px){.titulo{display:none}}
-  @media (max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.form{grid-template-columns:1fr 1fr}.form .l4{grid-column:span 2}.mini{grid-template-columns:repeat(2,1fr)}.titulo,#quem{display:none}.grade2{grid-template-columns:1fr}}
+  @media (max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.kpi:nth-child(3){border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--border)}.form{grid-template-columns:1fr 1fr}.form .l4{grid-column:span 2}.mini{grid-template-columns:repeat(2,1fr)}.titulo,#quem{display:none}.grade2{grid-template-columns:1fr}main{padding:16px}
+    header{flex-wrap:wrap;height:auto;padding:12px 16px 0;gap:12px}
+    nav{order:3;width:100%;margin:0 -16px;padding:0 6px;height:44px;border-top:1px solid var(--border-inverse)}
+    nav button{padding:0 10px}
+    .kpi div{font-size:22px;white-space:nowrap}
+    .btn{padding:12px 16px}}
 </style>
 </head>
 <body>
 <header>
-  <span class="marca">IW8 <b>CONSTRUMAQ</b></span>
-  <span class="titulo">Controle de Frota</span>
+  <svg class="logo" role="img" aria-label="IW8" viewBox="0 0 280 100"><title>IW8</title><path d="M0 0H60V20H0ZM20 20H40V80H20ZM0 80H60V100H0ZM80 0H100V100H80ZM160 0H180V100H160ZM80 80H180V100H80ZM120 40L140 20V80H120ZM200 0H260Q280 0 280 20V100H220Q200 100 200 80V0ZM220 20V40H260V20ZM220 60V80H260V60Z" fill="#ECEAE4"/></svg>
+  <span class="titulo">Controle de frota</span>
   <nav>
     <button data-aba="viagens" class="ativo">Viagens</button>
     <button data-aba="locais">Locais</button>
@@ -122,8 +154,8 @@
       <div><label for="fBusca">Buscar</label><input id="fBusca" placeholder="Origem, destino, carga, notas…" style="width:220px"></div>
       <label class="chk"><input type="checkbox" id="fExcl"> Mostrar excluídas</label>
       <div class="esp"></div>
-      <button class="btn sec" id="btCsvViagens">Exportar viagens (Excel)</button>
-      <button class="btn sec" id="btCsvParadas">Exportar paradas (Excel)</button>
+      <button class="btn sec peq" id="btCsvViagens">↓ Viagens (Excel)</button>
+      <button class="btn sec peq" id="btCsvParadas">↓ Paradas (Excel)</button>
     </div>
     <div class="cards">
       <div class="kpi"><small>Viagens</small><div id="kViagens">0</div></div>
@@ -289,7 +321,7 @@
 <div id="toast"></div>
 
 <div id="login" hidden><div class="caixa">
-  <div class="marca">IW8 <b>CONSTRUMAQ</b></div>
+  <svg class="logo" role="img" aria-label="IW8" viewBox="0 0 280 100"><title>IW8</title><path d="M0 0H60V20H0ZM20 20H40V80H20ZM0 80H60V100H0ZM80 0H100V100H80ZM160 0H180V100H160ZM80 80H180V100H80ZM120 40L140 20V80H120ZM200 0H260Q280 0 280 20V100H220Q200 100 200 80V0ZM220 20V40H260V20ZM220 60V80H260V60Z" fill="#17181A"/></svg>
   <div id="lgEntrarBox">
     <h2>Controle de Frota</h2>
     <p class="sec-txt">Acesso do escritório.</p>

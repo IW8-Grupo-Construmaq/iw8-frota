@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logotipo IW8, versão negativa (sobre chumbo). Geometria: iw8-design-systen/assets/paths.js -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="84dp" android:height="30dp"
+    android:viewportWidth="280" android:viewportHeight="100">
+    <path android:fillColor="#ECEAE4"
+        android:pathData="M0 0H60V20H0ZM20 20H40V80H20ZM0 80H60V100H0ZM80 0H100V100H80ZM160 0H180V100H160ZM80 80H180V100H80ZM120 40L140 20V80H120ZM200 0H260Q280 0 280 20V100H220Q200 100 200 80V0ZM220 20V40H260V20ZM220 60V80H260V60Z" />
+</vector>

@@ -1,23 +1,63 @@
 /* =====================================================================
-   Cores e fontes da marca — TODO o visual sai daqui.
-   Quando o design system IW8 2027 estiver disponível, basta trocar
-   os valores abaixo (e a fonte) para o site inteiro mudar.
+   IW8 — tokens do design system (repositório iw8-design-systen:
+   tokens/colors.css, typography.css, spacing.css). Tema CLARO (padrão C-04).
+   Paleta fechada de 5 cores: não introduzir azul, amarelo nem verde.
+   O resto do site usa só os aliases da segunda metade deste arquivo.
    ===================================================================== */
 :root {
-  --laranja: #f25c05;        /* cor principal da marca */
-  --laranja-esc: #c94a02;    /* laranja ao passar o mouse */
-  --laranja-suave: rgba(242, 92, 5, .12);
-  --grafite: #2b2f33;        /* topo, cabeçalhos de tabela */
-  --grafite-esc: #1f2326;
-  --grafite-claro: #3a3f44;
-  --fundo: #eef0f2;
-  --branco: #fff;
-  --borda: #dde1e5;
-  --texto: #22272b;
-  --texto-sec: #66707a;
-  --ok: #1f8a3b;
-  --aviso: #b7791f;
-  --erro: #c0392b;
-  --fonte: "Segoe UI", Roboto, system-ui, sans-serif;
-  --raio: 8px;
+  /* Paleta base (C-01) */
+  --iw8-laranja: #F25C05;
+  --iw8-chumbo:  #2E3134;
+  --iw8-preto:   #141516;
+  --iw8-cinza:   #6E7377;
+  --iw8-branco:  #F2F1EE;
+
+  /* Rampa clara */
+  --iw8-l-base:   #F2F1EE;
+  --iw8-l-panel:  #FAF9F7;
+  --iw8-l-raised: #EFEDE7;
+  --iw8-l-sunken: #E9E7E1;
+  --iw8-l-line:   #D3D1C8;
+  --iw8-l-line-2: #E2E0D9;
+  --iw8-l-ink-1:  #141516;
+  --iw8-l-ink-2:  #5B6064;
+  --iw8-l-ink-3:  #7E8388;
+
+  /* Rampa escura (só blocos estruturais: topo, cabeçalho de tabela, aviso) */
+  --iw8-light:   #ECEAE4;
+  --iw8-ink-2:   #8B9198;
+  --iw8-line:    #383D43;
+  --iw8-danger:  #E5484D;
+
+  /* Aliases semânticos — tema claro */
+  --surface-base:    var(--iw8-l-base);
+  --surface-panel:   var(--iw8-l-panel);
+  --surface-raised:  var(--iw8-l-raised);
+  --surface-deep:    var(--iw8-l-sunken);
+  --surface-inverse: var(--iw8-chumbo);
+  --text-on-inverse: var(--iw8-light);
+  --text-on-inverse-2: var(--iw8-ink-2);
+  --border:          var(--iw8-l-line);
+  --border-subtle:   var(--iw8-l-line-2);
+  --border-inverse:  var(--iw8-line);
+  --text-primary:    var(--iw8-l-ink-1);
+  --text-secondary:  var(--iw8-l-ink-2);
+  --text-muted:      var(--iw8-l-ink-3);
+  --text-on-orange:  var(--iw8-preto);   /* C-02: sobre laranja, texto SEMPRE preto */
+  --accent:          var(--iw8-laranja);
+  --danger:          var(--iw8-danger);
+  --danger-ink:      #B4282D;            /* tom do vermelho semântico legível sobre claro */
+
+  /* Tipografia (T-01) */
+  --font-display: 'Archivo', system-ui, sans-serif;
+  --font-body:    'Archivo', system-ui, sans-serif;
+  --font-mono:    'JetBrains Mono', ui-monospace, monospace;
+  --font-condensed: 82%;
+
+  /* Espaçamento e forma: canto vivo; único raio = 1M */
+  --radius-none: 0;
+  --radius-1m: 6px;
+
+  /* Nomes antigos usados pelo app.js (mapa) */
+  --laranja: var(--iw8-laranja);
 }

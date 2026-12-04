@@ -2,7 +2,6 @@ name: Publicar site
 
 on:
   push:
-    branches: [main]
     paths:
       - "iw8-frota/web/**"
       - ".github/workflows/publicar-site.yml"
@@ -38,4 +37,10 @@ jobs:
         working-directory: iw8-frota/web
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx --yes vercel@latest deploy --prod --yes --token="$VERCEL_TOKEN"
+        # main = site oficial; outros ramos = prévia com endereço próprio (só para quem tem acesso à Vercel).
+        run: |
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            npx --yes vercel@latest deploy --prod --yes --token="$VERCEL_TOKEN"
+          else
+            npx --yes vercel@latest deploy --yes --token="$VERCEL_TOKEN"
+          fi
