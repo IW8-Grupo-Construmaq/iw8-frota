@@ -204,6 +204,14 @@ class Db private constructor(c: Context) : SQLiteOpenHelper(c, "caminhao.db", nu
 
     fun viagem(id: String) = lista("SELECT * FROM viagens WHERE id=?", id).firstOrNull()
     fun emAndamento() = lista("SELECT * FROM viagens WHERE status='em_andamento' ORDER BY inicio DESC LIMIT 1").firstOrNull()
+    /** Programações já iniciadas neste celular (somem da lista mesmo antes de a lista ser atualizada). */
+    fun programacoesUsadas(): Set<String> =
+        readableDatabase.rawQuery("SELECT DISTINCT programacao_id FROM viagens WHERE programacao_id <> ''", null).use { c ->
+            val s = HashSet<String>()
+            while (c.moveToNext()) s += c.getString(0)
+            s
+        }
+
     fun recentes(n: Int) = lista("SELECT * FROM viagens WHERE status='concluida' ORDER BY inicio DESC LIMIT $n")
 
     /** Viagens com dados ou pontos ainda não enviados (de todos os motoristas). */
