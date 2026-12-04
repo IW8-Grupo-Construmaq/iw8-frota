@@ -288,7 +288,7 @@ function distancia(lat1, lon1, lat2, lon2) {
 // ---------- detalhe ----------
 const CAMPOS = [
   ['motorista', 'Motorista', 'txt', ''], ['veiculo_id', 'Veículo', 'vei', ''], ['origem', 'Origem', 'txt', ''], ['destino', 'Destino', 'txt', ''],
-  ['carga', 'Carga', 'txt', ''], ['km_inicial', 'KM inicial', 'km', ''], ['km_final', 'KM final', 'km', ''], ['status', 'Situação', 'sit', ''],
+  ['km_inicial', 'KM inicial', 'km', ''], ['km_final', 'KM final', 'km', ''], ['status', 'Situação', 'sit', ''],
   ['inicio', 'Início', 'dh', 'l2'], ['fim', 'Fim', 'dh', 'l2'],
   ['notas', 'Notas', 'area', 'l4'],
 ];
