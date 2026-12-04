@@ -114,6 +114,8 @@ object Conta {
 
     fun sair(c: Context) {
         p(c).edit().clear().apply()
+        Db.get(c).limparCache()
+        Avisos.limpar(c)
     }
 
     /** Token válido para chamar o servidor (renova sozinho quando vence). Fora da thread principal. */
@@ -136,16 +138,93 @@ object Conta {
     }
 }
 
+/**
+ * Avisos do servidor (campo `aviso` da resposta de sincronizar_viagem), guardados para mostrar
+ * ao motorista uma vez só, sem bloquear nada.
+ */
+object Avisos {
+    private fun p(c: Context) = c.getSharedPreferences("avisos", Context.MODE_PRIVATE)
+
+    fun texto(codigo: String): String? = when (codigo) {
+        "programacao_ja_iniciada" -> "Outro motorista já iniciou esta viagem programada. A sua foi registrada como viagem avulsa."
+        "programacao_cancelada" -> "O escritório cancelou esta programação. A viagem foi registrada como avulsa."
+        "programacao_de_outro" -> "Esta programação não está mais destinada a você. A viagem foi registrada como avulsa."
+        "rota_nao_salva_locais_livres" -> "A rota não foi salva porque há locais digitados. Peça ao escritório para cadastrá-los."
+        else -> null
+    }
+
+    /** Guarda um aviso (um por viagem e código, sem repetir). */
+    @Synchronized
+    fun guardar(c: Context, viagemId: String, codigo: String) {
+        val txt = texto(codigo) ?: return
+        val chave = "$viagemId|$codigo"
+        val pr = p(c)
+        if (pr.getBoolean("visto:$chave", false)) return
+        val a = try { JSONArray(pr.getString("fila", "[]")) } catch (e: Exception) { JSONArray() }
+        for (i in 0 until a.length()) if (a.getJSONObject(i).optString("chave") == chave) return
+        a.put(JSONObject().put("chave", chave).put("texto", txt))
+        pr.edit().putString("fila", a.toString()).apply()
+    }
+
+    /** Devolve os avisos ainda não mostrados e os marca como vistos. */
+    @Synchronized
+    fun pegar(c: Context): List<String> {
+        val pr = p(c)
+        val a = try { JSONArray(pr.getString("fila", "[]")) } catch (e: Exception) { JSONArray() }
+        if (a.length() == 0) return emptyList()
+        val e = pr.edit().putString("fila", "[]")
+        val l = (0 until a.length()).map { a.getJSONObject(it) }
+        l.forEach { e.putBoolean("visto:" + it.optString("chave"), true) }
+        e.apply()
+        return l.map { it.optString("texto") }
+    }
+
+    fun limpar(c: Context) = p(c).edit().clear().apply()
+}
+
 /** Envia ao Supabase as viagens e os pontos ainda não enviados. Chamar fora da thread principal. */
 object Sync {
     private val trava = Any()
     private const val MAX_PONTOS = 3000
 
+    private const val CACHE_INTERVALO = 10 * 60_000L
+
     @Volatile
     var executando = false
         private set
 
-    fun executar(c: Context): Boolean {
+    /**
+     * Baixa para o celular os veículos, os locais e as programações abertas do motorista.
+     * Com [forcar] = false, só baixa se a última atualização tiver mais de 10 minutos
+     * (o envio roda a cada 30 s durante a viagem; não precisa baixar listas toda vez).
+     * Falha aqui não impede o envio das viagens.
+     */
+    fun atualizarListas(c: Context, forcar: Boolean): Boolean {
+        val db = Db.get(c)
+        val ultima = listOf(Db.CACHE_VEICULOS, Db.CACHE_LOCAIS, Db.CACHE_PROGRAMACOES).minOf { db.cacheAtualizadoEm(it) }
+        if (!forcar && System.currentTimeMillis() - ultima < CACHE_INTERVALO) return true
+        return try {
+            val vei = baixar(c, "POST", "/rest/v1/rpc/veiculos_do_motorista", "{}")
+            val loc = baixar(c, "GET", "/rest/v1/locais?ativo=eq.true&select=id,nome,lat,lon&order=nome", null)
+            val prog = baixar(c, "GET", "/rest/v1/programacoes?status=eq.aberta&select=*,rotas(nome),veiculos(placa)&order=data,hora", null)
+            val agora = System.currentTimeMillis()
+            db.gravarCache(Db.CACHE_VEICULOS, vei, agora)
+            db.gravarCache(Db.CACHE_LOCAIS, loc, agora)
+            db.gravarCache(Db.CACHE_PROGRAMACOES, prog, agora)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun baixar(c: Context, metodo: String, caminho: String, corpo: String?): JSONArray {
+        var r = chamar(metodo, caminho, corpo, Conta.token(c))
+        if (r.codigo == 401) r = chamar(metodo, caminho, corpo, Conta.token(c, true))
+        if (r.codigo !in 200..299) throw IOException("HTTP ${r.codigo}")
+        return JSONArray(r.corpo)
+    }
+
+    fun executar(c: Context, forcarListas: Boolean = false): Boolean {
         if (!Conta.logado(c)) return false
         return synchronized(trava) {
             executando = true
@@ -172,11 +251,14 @@ object Sync {
                         throw ErroAcesso("Seu acesso está desativado. Fale com o escritório.")
                     }
                     if (r.codigo !in 200..299) throw IOException("HTTP ${r.codigo}")
-                    val ok = JSONObject(r.corpo).optBoolean("ok", false)
-                    if (!ok) throw IOException("o servidor não confirmou o recebimento")
+                    val resp = JSONObject(r.corpo)
+                    if (!resp.optBoolean("ok", false)) throw IOException("o servidor não confirmou o recebimento")
+                    val aviso = resp.optString("aviso", "")
+                    if (aviso.isNotEmpty() && aviso != "null") Avisos.guardar(c, v.id, aviso)
                     db.marcarEnviado(v.id, v.atualizadoEm, pts.lastOrNull()?.t ?: v.enviadoAte)
                 }
                 Conta.registrar(c, true, "")
+                atualizarListas(c, forcarListas)
                 true
             } catch (e: ErroSessao) {
                 Conta.registrar(c, false, e.message ?: "Entre de novo.")

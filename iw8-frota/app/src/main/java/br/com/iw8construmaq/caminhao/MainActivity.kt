@@ -281,7 +281,7 @@ class MainActivity : ComponentActivity() {
         if (!Conta.logado(this)) return
         renderSync()
         io.execute {
-            val ok = Sync.executar(applicationContext)
+            val ok = Sync.executar(applicationContext, forcarListas = true)
             ui.post {
                 renderSync()
                 renderRecentes()
