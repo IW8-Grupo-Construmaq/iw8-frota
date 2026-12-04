@@ -34,11 +34,15 @@ jobs:
           fi
 
       - name: Publicar na Vercel
-        working-directory: iw8-frota/web
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         # main = site oficial; outros ramos = prévia com endereço próprio (só para quem tem acesso à Vercel).
+        # Publica uma cópia da pasta, fora do repositório: a Vercel não lê o autor do commit
+        # (os commits do Claude não são membros da equipe e seriam bloqueados) e a publicação
+        # fica em nome da dona do VERCEL_TOKEN. Decisão da dona do projeto em 04/12/2026.
         run: |
+          cp -r iw8-frota/web "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
           if [ "$GITHUB_REF_NAME" = "main" ]; then
             npx --yes vercel@latest deploy --prod --yes --token="$VERCEL_TOKEN"
           else
