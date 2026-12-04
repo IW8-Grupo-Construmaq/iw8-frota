@@ -28,7 +28,7 @@ no site). As fases 1–5 podem ir ao ar uma a uma; as fases 6 e 7 vão juntas.
 | KM | Inicial e final **sempre obrigatórios** (no app e no lançamento manual do site). |
 | "Pontos gravados" | São as posições de GPS registradas (uma a cada poucos segundos), não KM. **Trocar por "KM pelo GPS"**: a distância percorrida calculada pelo trajeto. |
 | "Paradas" | Daqui em diante, **"Paradas"** = pontos planejados do roteiro (entre origem e destino). As paradas detectadas pelo GPS passam a se chamar **"Tempo parado"** (lista "Onde o caminhão ficou parado"). |
-| Campo "Carga" | Sai dos formulários novos (não estava na lista). A coluna continua no banco para as viagens antigas. **Confirmar com a Maria.** |
+| Campo "Carga" | Sai dos formulários novos (não estava na lista). A coluna continua no banco para as viagens antigas. **Confirmado pela Maria (04/12/2026).** Site: removido. App: tirar da tela na próxima fase do app (o campo continua sendo enviado, por compatibilidade). |
 | Popup de instruções | Guardado no perfil (`perfis.ocultar_instrucoes`), vale em qualquer computador. Reabrir pelo menu. |
 
 ---
@@ -221,7 +221,7 @@ Os prompts abaixo são para colar no Claude Code.
 6. **Rota muda depois de programada:** a programação guarda uma cópia do roteiro, então não muda. Isso é intencional.
 7. **KM inicial diferente do último KM do veículo:** o app avisa, mas não bloqueia. O histórico mostra a diferença para o escritório investigar.
 8. **Plano gratuito da Vercel** (uso pessoal/não comercial): continua pendente de avaliação.
-9. **Campo "Carga"**: sai dos formulários. Confirmar.
+9. **Campo "Carga"**: sai dos formulários. Confirmado; no site já saiu, no app sai na próxima fase do app.
 
 ## 5. Teste final (checklist)
 
