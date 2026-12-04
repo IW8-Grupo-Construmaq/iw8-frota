@@ -223,7 +223,11 @@ function renderLista() {
   $('kKm').textContent = num(km);
   $('kTempo').textContent = dur(tempo);
   $('kParado').textContent = dur(parado);
-  $('tbViagens').innerHTML = lista.length ? lista.map(v => {
+  $('tbViagens').innerHTML = lista.length ? lista.map(linhaViagem).join('') : '<tr><td colspan="10" class="vazio">Nenhuma viagem no período.</td></tr>';
+  $('rodape').textContent = `Atualizado às ${hora(Date.now())} · a lista se atualiza sozinha a cada 30 s.`;
+}
+// Uma linha da tabela de viagens (aba VIAGENS e ficha do motorista)
+function linhaViagem(v) {
     const k = kmRodados(v);
     return `<tr class="clic" data-id="${esc(v.id)}">
       <td>${dataHora(v.inicio)}</td><td>${esc(v.motorista)}</td><td>${esc(nomeVeiculo(v.veiculo_id))}</td>
@@ -233,9 +237,9 @@ function renderLista() {
       <td class="num">${dur(duracaoMin(v))}</td>
       <td class="num">${v.num_pontos ? dur(v.minutos_parado) : '<span class="sec-txt">sem GPS</span>'}</td>
       <td class="num">${v.num_pontos ? v.num_paradas : ''}</td><td>${situacao(v)}</td></tr>`;
-  }).join('') : '<tr><td colspan="10" class="vazio">Nenhuma viagem no período.</td></tr>';
-  $('rodape').textContent = `Atualizado às ${hora(Date.now())} · a lista se atualiza sozinha a cada 30 s.`;
 }
+const CAB_VIAGENS = `<tr><th>Início</th><th>Motorista</th><th>Veículo</th><th>Roteiro</th><th>NFs</th><th class="num">KM</th><th class="num">Duração</th>
+  <th class="num">Tempo parado</th><th class="num">Vezes parado</th><th>Situação</th></tr>`;
 $('tbViagens').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) abrir(tr.dataset.id); };
 ['fDe', 'fAte', 'fMot', 'fVei', 'fBusca', 'fExcl'].forEach(id => $(id).addEventListener('input', renderLista));
 
@@ -370,13 +374,16 @@ function renderRoteiroViagem(v) {
     <p style="margin:12px 0 0"><span class="rot-campo" style="display:inline;margin-right:8px">NFs</span>${nfs.length ? nfs.map(n => `<span class="etq" style="padding-right:8px">${esc(n)}</span>`).join(' ') : '<span class="sec-txt">nenhuma</span>'}</p>`;
 }
 function fechar() { document.body.classList.remove('aberta'); aberta = null; }
-$('gFechar').onclick = fechar; $('fundo').onclick = fechar;
+function fecharFicha() { document.body.classList.remove('ficha'); fichaAtual = null; }
+// o fundo escuro fecha o que estiver por cima: a viagem, depois a ficha
+$('gFechar').onclick = fechar; $('fundo').onclick = () => document.body.classList.contains('aberta') ? fechar() : fecharFicha();
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if ($('modal').classList.contains('vis')) $('mNao').click();
   else if ($('instr').classList.contains('vis')) fecharInstrucoes();
   else if (document.body.classList.contains('menu-aberto') || !$('subEng').hidden) fecharMenus();
-  else fechar();
+  else if (document.body.classList.contains('aberta')) fechar();
+  else fecharFicha();
 });
 
 function desenharMapa(v, manterVista) {
@@ -775,19 +782,20 @@ function baixarCsv(nome, linhas) {
 }
 const dec = (n, d = 1) => n == null ? '' : Number(n).toFixed(d).replace('.', ',');
 const periodo = () => ($('fDe').value || 'inicio') + '_a_' + ($('fAte').value || 'hoje');
-$('btCsvViagens').onclick = () => {
+$('btCsvViagens').onclick = () => csvViagens(filtradas(), `viagens_${periodo()}.csv`);
+function csvViagens(lista, nome) {
   const l = [['Data início', 'Hora início', 'Data fim', 'Hora fim', 'Situação', 'Motorista', 'Veículo', 'Origem', 'Destino', 'Roteiro', 'Rota',
     'Programada', 'Ida e volta', 'NFs', 'Carga', 'KM inicial', 'KM final', 'KM rodados', 'KM pelo GPS', 'Duração (min)', 'Tempo parado (min)',
     'Vezes parado', 'Notas', 'Lançada por']];
-  filtradas().slice().reverse().forEach(v => l.push([data(v.inicio), hora(v.inicio), v.fim ? data(v.fim) : '', v.fim ? hora(v.fim) : '',
+  lista.slice().reverse().forEach(v => l.push([data(v.inicio), hora(v.inicio), v.fim ? data(v.fim) : '', v.fim ? hora(v.fim) : '',
     v.status === 'concluida' ? 'Concluída' : 'Em viagem', v.motorista, nomeVeiculo(v.veiculo_id), v.origem, v.destino,
     (v.itinerario || []).map(x => x.nome).join(' > '), nomeRota(v.rota_id), v.programacao_id ? 'Sim' : '', v.ida_volta ? 'Sim' : '',
     nfsDe(v).join(', '), v.carga,
     dec(v.km_inicial), dec(v.km_final), dec(kmRodados(v)), v.num_pontos ? dec(v.distancia_gps_km) : '',
     Math.round(duracaoMin(v)), v.num_pontos ? Math.round(v.minutos_parado) : '', v.num_pontos ? v.num_paradas : '', v.notas,
     v.fonte === 'escritorio' ? 'Escritório' : 'Celular']));
-  baixarCsv(`viagens_${periodo()}.csv`, l);
-};
+  baixarCsv(nome, l);
+}
 $('btCsvParadas').onclick = async () => {
   const b = $('btCsvParadas'); b.disabled = true; const txt = b.textContent; b.textContent = 'Calculando…';
   try {
@@ -1194,7 +1202,7 @@ async function carregarPessoas(silencioso) {
   $('tbPessoas').innerHTML = pessoas.map(p => {
     const mot = p.papel === 'motorista';
     const placas = mot ? veiculosDe(p.id).map(nomeVeiculo).filter(Boolean).sort() : [];
-    return `<tr class="${p.ativo ? '' : 'inativo'}">
+    return `<tr class="${p.ativo ? '' : 'inativo'} ${mot ? 'clic' : ''}" ${mot ? `data-ficha-mot="${esc(p.id)}" title="Abrir a ficha do motorista"` : ''}>
     <td><b>${esc(p.nome)}</b>${p.id === eu.id ? ' <span class="sec-txt">(você)</span>' : ''}</td>
     <td>${mot ? 'Motorista' : 'Escritório'}</td>
     <td>${esc(p.usuario || p.email || '')}</td>
@@ -1242,6 +1250,7 @@ $('btAddEsc').onclick = async () => {
 };
 $('tbPessoas').onclick = async e => {
   const bs = e.target.closest('[data-senha]'), ba = e.target.closest('[data-ativar]'), bv = e.target.closest('[data-veiculos]');
+  if (!e.target.closest('button')) { const tr = e.target.closest('[data-ficha-mot]'); if (tr) return fichaMotorista(tr.dataset.fichaMot); }
   if (bv) editarVeiculosDoMotorista(bv.dataset.veiculos);
   if (bs) {
     const p = pessoas.find(x => x.id === bs.dataset.senha); const mot = p.papel === 'motorista';
@@ -1283,12 +1292,18 @@ async function editarVeiculosDoMotorista(id) {
 }
 
 // ---------- veículos ----------
+const kmFmt = n => n == null ? '—' : (Number(n) % 1 ? num(n, 1) : num(n));
 async function carregarVeiculos(silencioso) {
-  try { veiculos = await q(sb.from('veiculos').select('*').order('placa')); } catch (e) { if (!silencioso) toast(e.message); return; }
-  $('tbVeiculos').innerHTML = veiculos.length ? veiculos.map(v => `<tr class="${v.ativo ? '' : 'inativo'}"><td><b>${esc(v.placa)}</b></td><td>${esc(v.descricao)}</td>
-    <td>${v.ativo ? '<span class="badge ok">✓ Em uso</span>' : '<span class="badge esc">Fora de uso</span>'}</td>
+  // veiculos_resumo = veículos + KM atual, uso nos últimos 30 dias, motoristas e se está em viagem
+  try { veiculos = await q(sb.from('veiculos_resumo').select('*').order('placa')); } catch (e) { if (!silencioso) toast(e.message); return; }
+  $('tbVeiculos').innerHTML = veiculos.length ? veiculos.map(v => `<tr class="clic ${v.ativo ? '' : 'inativo'}" data-ficha-vei="${esc(v.id)}" title="Abrir a ficha do veículo">
+    <td><b>${esc(v.placa)}</b></td><td>${esc(v.descricao)}</td>
+    <td class="num">${v.km_atual == null ? '<span class="sec-txt">sem registro</span>' : `<b>${kmFmt(v.km_atual)}</b><span class="linha2 sec-txt">${dataHora(v.km_atualizado_em)}</span>`}</td>
+    <td class="num">${num(v.viagens_30d)}</td><td class="num">${kmFmt(v.km_30d)}</td>
+    <td>${(v.motoristas || []).length ? esc(v.motoristas.join(', ')) : '<span class="sec-txt">Nenhum</span>'}</td>
+    <td>${v.em_viagem ? '<span class="badge and">● Em viagem</span>' : v.ativo ? '<span class="badge ok">✓ Em uso</span>' : '<span class="badge esc">Fora de uso</span>'}</td>
     <td style="text-align:right"><button class="btn sec peq" data-vei="${esc(v.id)}" data-v="${v.ativo ? 0 : 1}">${v.ativo ? 'Tirar de uso' : 'Voltar a usar'}</button></td></tr>`).join('')
-    : '<tr><td colspan="4" class="vazio">Nenhum veículo cadastrado.</td></tr>';
+    : '<tr><td colspan="8" class="vazio">Nenhum veículo cadastrado.</td></tr>';
 }
 $('btAddVei').onclick = async () => {
   const placa = $('vPlaca').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''), descricao = $('vDesc').value.trim();
@@ -1297,9 +1312,164 @@ $('btAddVei').onclick = async () => {
   catch (e) { toast(/duplicate|unique/i.test(e.message) ? 'Essa placa já está cadastrada.' : e.message); }
 };
 $('tbVeiculos').onclick = async e => {
-  const b = e.target.closest('[data-vei]'); if (!b) return;
+  const b = e.target.closest('[data-vei]');
+  if (!b) { const tr = e.target.closest('[data-ficha-vei]'); if (tr) fichaVeiculo(tr.dataset.fichaVei); return; }
   try { await q(sb.from('veiculos').update({ ativo: b.dataset.v === '1' }).eq('id', b.dataset.vei)); carregarVeiculos(); } catch (err) { toast(err.message); }
 };
+
+// ---------- fichas (veículo e motorista) ----------
+let fichaAtual = null, historico = [], viagensMot = [];
+function abrirFicha(titulo, badge) {
+  $('fTitulo').innerHTML = titulo; $('fBadge').innerHTML = badge || '';
+  document.body.classList.add('ficha');
+  $('fCorpo').scrollTop = 0;
+}
+$('fFechar').onclick = fecharFicha;
+// clique numa viagem dentro da ficha abre o detalhe por cima
+$('fCorpo').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('button, a')) abrir(tr.dataset.id);
+});
+
+// Diferença = KM inicial da viagem − KM anterior registrado do veículo
+function celDiferenca(d) {
+  if (d == null || Number(d) === 0) return '';
+  const n = Number(d);
+  return n > 0 ? `<span class="badge dif-pos" title="O veículo rodou sem registro no app">+${kmFmt(n)} km sem registro</span>`
+    : `<span class="badge dif-neg" title="KM inicial menor que o último registrado">−${kmFmt(-n)} km: conferir digitação</span>`;
+}
+async function fichaVeiculo(id) {
+  let v, hist;
+  try {
+    [v, hist] = await Promise.all([
+      q(sb.from('veiculos_resumo').select('*').eq('id', id).single()),
+      todas(() => sb.from('veiculo_historico').select('*').eq('veiculo_id', id).order('quando', { ascending: false }).order('tipo', { ascending: false })),
+      carregarPessoas(true),
+    ]);
+  } catch (e) { return toast(e.message); }
+  fichaAtual = { tipo: 'veiculo', id, v }; historico = hist;
+  const motoristas = veiculosMotoristasIds(id).map(m => pessoas.find(p => p.id === m)).filter(Boolean);
+  abrirFicha(`${esc(v.placa)}<span>·</span>${esc(v.descricao || 'Veículo')}`,
+    v.em_viagem ? '<span class="badge and">● Em viagem</span>' : v.ativo ? '' : '<span class="badge esc">Fora de uso</span>');
+  const ajustes = hist.filter(h => h.tipo === 'ajuste').length;
+  const alertas = hist.filter(h => h.diferenca != null && Number(h.diferenca) !== 0).length;
+  $('fCorpo').innerHTML = `
+    <div class="km-topo">
+      <div><small>KM atual</small><div class="km-grande">${kmFmt(v.km_atual)}<span>km</span></div>
+        <small style="margin-top:4px">${v.km_atualizado_em ? 'registrado em ' + dataHora(v.km_atualizado_em) : 'nenhum KM registrado ainda'}</small></div>
+      <span class="esp"></span>
+      <button class="btn" id="fAjustarKm">Ajustar KM</button>
+    </div>
+    <div class="mini">
+      <div><small>Viagens 30 dias</small><b>${num(v.viagens_30d)}</b></div>
+      <div><small>KM 30 dias</small><b>${kmFmt(v.km_30d)}</b></div>
+      <div><small>Eventos na linha do tempo</small><b>${num(hist.length)}</b></div>
+      <div><small>Ajustes manuais</small><b>${num(ajustes)}</b></div>
+      <div><small>Diferenças a conferir</small><b>${num(alertas)}</b></div>
+    </div>
+    <div class="cab-secao"><h3>Motoristas associados</h3><span class="esp"></span><button class="btn sec peq" id="fEditarMot">Editar motoristas</button></div>
+    <div class="painel" style="margin:0">${motoristas.length ? motoristas.map(m => `<span class="etq" style="padding-right:8px;margin:0 6px 6px 0">${esc(m.nome)}${m.ativo ? '' : ' (desativado)'}</span>`).join('')
+      : '<span class="sec-txt">Nenhum motorista associado. No app, este veículo aparece para todos, mas não fica entre os primeiros da lista de ninguém.</span>'}</div>
+    <div class="cab-secao"><h3>Linha do tempo de KM</h3><span class="sec-txt">Mais recente primeiro. Viagens concluídas e ajustes manuais.</span><span class="esp"></span>
+      <button class="btn sec peq" id="fCsvHist">↓ Linha do tempo (Excel)</button></div>
+    <div class="tabela"><table>
+      <thead><tr><th>Data</th><th>Tipo</th><th>Motorista / autor</th><th>Descrição</th><th class="num">KM inicial → final</th><th class="num">KM rodados</th><th>Diferença</th></tr></thead>
+      <tbody>${hist.length ? hist.map(h => `<tr class="${h.tipo === 'ajuste' ? 'ajuste' : 'clic'}" ${h.tipo === 'viagem' ? `data-id="${esc(h.ref)}" title="Abrir a viagem"` : ''}>
+        <td style="white-space:nowrap">${dataHora(h.quando)}</td>
+        <td>${h.tipo === 'ajuste' ? '<span class="badge esc">Ajuste</span>' : '<span class="badge ok">Viagem</span>'}</td>
+        <td>${esc(h.quem)}</td><td>${esc(h.descricao)}</td>
+        <td class="num" style="white-space:nowrap">${h.tipo === 'viagem' ? `${kmFmt(h.km_inicial)} → ${kmFmt(h.km)}` : `→ <b>${kmFmt(h.km)}</b>`}</td>
+        <td class="num">${h.km_rodados == null ? '' : kmFmt(h.km_rodados)}</td>
+        <td>${celDiferenca(h.diferenca)}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="vazio">Nenhuma viagem concluída nem ajuste para este veículo.</td></tr>'}</tbody>
+    </table></div>
+    <p class="sec-txt"><b>Diferença</b> = KM inicial da viagem menos o último KM registrado. Positivo: o veículo rodou sem registro no app. Negativo: provável erro de digitação.
+      Viagens sem veículo (app antigo) não entram aqui; escolha o veículo no detalhe da viagem.</p>`;
+  $('fAjustarKm').onclick = () => ajustarKm(v);
+  $('fEditarMot').onclick = () => editarMotoristasDoVeiculo(v);
+  $('fCsvHist').onclick = () => {
+    const l = [['Data', 'Hora', 'Tipo', 'Motorista / autor', 'Descrição', 'KM inicial', 'KM final', 'KM rodados', 'KM anterior', 'Diferença', 'Situação da diferença']];
+    hist.forEach(h => {
+      const d = h.diferenca == null ? null : Number(h.diferenca);
+      l.push([data(h.quando), hora(h.quando), h.tipo === 'ajuste' ? 'Ajuste' : 'Viagem', h.quem, h.descricao, dec(h.km_inicial), dec(h.km), dec(h.km_rodados),
+        dec(h.km_anterior), d ? dec(d) : '', !d ? '' : d > 0 ? 'Sem registro' : 'Conferir digitação']);
+    });
+    baixarCsv(`linha_do_tempo_${v.placa}.csv`, l);
+  };
+}
+const veiculosMotoristasIds = veiculoId => vinculos.filter(x => x.veiculo_id === veiculoId).map(x => x.motorista_id);
+
+async function ajustarKm(v) {
+  const p = dialogo('Ajustar KM · ' + v.placa, `<div class="grade-form">
+      <div class="l2"><label for="ajKm">KM do painel</label><input id="ajKm" class="mono" inputmode="decimal" placeholder="${v.km_atual == null ? 'Ex.: 152340' : esc(kmFmt(v.km_atual))}"></div>
+      <div class="l2"><label for="ajData">Data e hora da leitura</label><input id="ajData" type="datetime-local" value="${paraInputDH(new Date().toISOString())}"></div>
+      <div class="l4"><label for="ajMotivo">Motivo (obrigatório)</label><textarea id="ajMotivo" rows="2" placeholder="Ex.: troca do painel; viagem feita sem o app; correção de digitação"></textarea></div>
+    </div>
+    <p class="sec-txt">KM atual registrado: <b>${kmFmt(v.km_atual)}</b>${v.km_atualizado_em ? ' em ' + dataHora(v.km_atualizado_em) : ''}. O ajuste entra na linha do tempo com o seu nome
+      e vira o KM atual se for o registro mais recente.</p>`, 'Salvar ajuste', async () => {
+    const km = lerNum($('ajKm').value), dataH = deInputDH($('ajData').value), motivo = $('ajMotivo').value.trim();
+    if (km == null || isNaN(km) || km < 0) throw new Error('Informe o KM (só números).');
+    if (!dataH) throw new Error('Informe a data e a hora.');
+    if (ms(dataH) > Date.now() + 5 * 60000) throw new Error('A data não pode ser no futuro.');
+    if (!motivo) throw new Error('Informe o motivo do ajuste.');
+    await q(sb.from('km_ajustes').insert({ veiculo_id: v.id, km, data: dataH, motivo }));
+  });
+  setTimeout(() => $('ajKm') && $('ajKm').focus(), 50);
+  if (!await p) return;
+  toast('Ajuste de KM salvo.');
+  carregarVeiculos(true); fichaVeiculo(v.id);
+}
+
+async function editarMotoristasDoVeiculo(v) {
+  const atuais = new Set(veiculosMotoristasIds(v.id));
+  const lista = pessoas.filter(p => p.papel === 'motorista' && (p.ativo || atuais.has(p.id)));
+  if (!lista.length) return modal('Motoristas de ' + v.placa, '<p>Nenhum motorista cadastrado. Cadastre na aba USUÁRIOS.</p>', 'OK', true);
+  const p = dialogo('Motoristas de ' + v.placa, `<p class="sec-txt">Marque quem usa este veículo. No app, ele aparece primeiro para esses motoristas.</p>
+    <div class="marcar">${lista.map(m => `<label><input type="checkbox" value="${esc(m.id)}" ${atuais.has(m.id) ? 'checked' : ''}>
+      <b>${esc(m.nome)}</b><span>${esc(m.usuario || '')}${m.ativo ? '' : ' (desativado)'}</span></label>`).join('')}</div>`, 'Salvar', async () => {
+    const marc = new Set([...document.querySelectorAll('#mCorpo .marcar input:checked')].map(i => i.value));
+    const add = [...marc].filter(x => !atuais.has(x)), rem = [...atuais].filter(x => !marc.has(x));
+    if (add.length) await q(sb.from('veiculo_motoristas').insert(add.map(m => ({ veiculo_id: v.id, motorista_id: m }))));
+    if (rem.length) await q(sb.from('veiculo_motoristas').delete().eq('veiculo_id', v.id).in('motorista_id', rem));
+  });
+  if (!await p) return;
+  toast('Motoristas salvos.');
+  carregarVeiculos(true); fichaVeiculo(v.id);
+}
+
+async function fichaMotorista(id) {
+  let r, vs;
+  try {
+    [r, vs] = await Promise.all([
+      q(sb.from('motoristas_resumo').select('*').eq('id', id).maybeSingle()),
+      todas(() => sb.from('viagens').select(COLS).eq('motorista_id', id).is('excluida_em', null).order('inicio', { ascending: false })),
+    ]);
+  } catch (e) { return toast(e.message); }
+  if (!r) return toast('Motorista não encontrado.');
+  fichaAtual = { tipo: 'motorista', id }; viagensMot = vs;
+  abrirFicha(esc(r.nome), (r.em_viagem ? '<span class="badge and">● Em viagem</span> ' : '') + (r.ativo ? '' : '<span class="badge del">✕ Desativado</span>'));
+  $('fCorpo').innerHTML = `
+    <div class="mini seis">
+      <div><small>Viagens</small><b>${num(r.viagens)}</b></div>
+      <div><small>Viagens 30 dias</small><b>${num(r.viagens_30d)}</b></div>
+      <div><small>KM total</small><b>${kmFmt(r.km_total)}</b></div>
+      <div><small>KM 30 dias</small><b>${kmFmt(r.km_30d)}</b></div>
+      <div><small>Horas em viagem</small><b>${dur(Number(r.horas_total) * 60)}</b></div>
+      <div><small>Horas paradas</small><b>${dur(Number(r.horas_parado) * 60)}</b></div>
+    </div>
+    <div class="mini tres">
+      <div><small>Usuário do app</small><b style="font-size:15px">${esc(r.usuario || '—')}</b></div>
+      <div><small>Última viagem</small><b style="font-size:15px">${r.ultima_viagem ? dataHora(r.ultima_viagem) : '—'}</b></div>
+      <div><small>Veículos associados</small><b style="font-size:15px">${(r.veiculos || []).length ? esc(r.veiculos.join(', ')) : 'nenhum'}</b></div>
+    </div>
+    <div class="cab-secao"><h3>Viagens</h3><span class="sec-txt">${num(vs.length)} no total, mais recentes primeiro. Clique para abrir.</span><span class="esp"></span>
+      <button class="btn sec peq" id="fVeicMot">Veículos</button>
+      <button class="btn sec peq" id="fCsvMot">↓ Viagens (Excel)</button></div>
+    <div class="tabela"><table><thead>${CAB_VIAGENS}</thead>
+      <tbody>${vs.length ? vs.map(linhaViagem).join('') : '<tr><td colspan="10" class="vazio">Nenhuma viagem deste motorista.</td></tr>'}</tbody></table></div>
+    <p class="sec-txt">Totais de viagens concluídas. Viagens antigas lançadas só com o nome digitado (sem o cadastro do motorista) não aparecem aqui.</p>`;
+  $('fCsvMot').onclick = () => csvViagens(vs, `viagens_${(r.usuario || r.nome).replace(/[^\w.-]+/g, '_')}.csv`);
+  $('fVeicMot').onclick = async () => { await editarVeiculosDoMotorista(id); fichaMotorista(id); };
+}
 
 // ---------- celular ----------
 function qrImg(texto) {

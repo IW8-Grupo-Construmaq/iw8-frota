@@ -94,6 +94,10 @@
   #fundo{position:fixed;inset:0;background:rgba(20,21,22,.5);display:none;z-index:40}
   #gaveta{position:fixed;top:0;right:0;bottom:0;width:min(980px,96vw);background:var(--surface-base);z-index:41;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;border-left:1px solid var(--border)}
   body.aberta #fundo{display:block} body.aberta #gaveta{transform:none}
+  #ficha .g-topo{flex-wrap:wrap} #ficha .g-topo h2{flex:1 1 auto;min-width:0} #ficha .g-topo .x{order:-1;margin-left:0;position:absolute;right:16px;top:14px} #ficha .g-topo{position:relative;padding-right:56px}
+  #ficha{position:fixed;top:0;right:0;bottom:0;width:min(1100px,96vw);background:var(--surface-base);z-index:41;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;border-left:1px solid var(--border)}
+  body.ficha #fundo{display:block} body.ficha #ficha{transform:none}
+  body.ficha.aberta #gaveta{z-index:43}
   .g-topo{background:var(--surface-inverse);color:var(--text-on-inverse);padding:16px 22px;display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--accent)}
   .g-topo h2{margin:0;font-size:22px} .g-topo h2 span{color:var(--accent);margin:0 10px}
   .g-topo .x{margin-left:auto;background:none;border:0;color:var(--text-on-inverse);font-size:28px;cursor:pointer;line-height:1;font-family:var(--font-mono)}
@@ -205,6 +209,22 @@
   .g-topo .badge.ok,.g-topo .badge.esc{color:var(--text-on-inverse);background:transparent;box-shadow:inset 0 0 0 1px var(--text-on-inverse-2)}
   @media (max-width:700px){.grade-form{grid-template-columns:1fr 1fr}.grade-form .l2{grid-column:1/-1}}
   @media (max-width:420px){.grade-form{grid-template-columns:1fr}}
+  /* fichas de veículo e motorista */
+  .km-topo{display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap;background:var(--surface-panel);border:1px solid var(--border);padding:18px 22px;margin-bottom:16px}
+  .km-topo small{display:block;font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+  .km-grande{font-family:var(--font-mono);font-size:44px;font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .km-grande span{font-size:18px;color:var(--text-secondary);margin-left:6px}
+  .km-topo .esp{flex:1}
+  .mini.seis{grid-template-columns:repeat(6,1fr)}
+  .mini.tres{grid-template-columns:repeat(3,1fr)}
+  .cab-secao{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:22px 0 10px}
+  .cab-secao h3{margin:0;font-size:20px} .cab-secao .esp{flex:1}
+  .dif-pos{background:var(--accent);color:var(--text-on-orange)}
+  .dif-neg{color:var(--danger-ink);box-shadow:inset 0 0 0 1px var(--danger)}
+  td .badge.dif-pos,td .badge.dif-neg{white-space:nowrap}
+  tr.ajuste td{background:var(--surface-raised)}
+  @media (max-width:900px){.mini.seis{grid-template-columns:repeat(3,1fr)}}
+  @media (max-width:560px){.mini.seis,.mini.tres{grid-template-columns:repeat(2,1fr)}.km-grande{font-size:34px}}
   /* PIN com botão COPIAR */
   .pin-caixa{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-raised);border:1px solid var(--border);padding:12px 14px;margin:10px 0}
   .pin-txt{flex:1;min-width:0;font-family:var(--font-mono);font-size:17px;font-weight:500;letter-spacing:.02em;user-select:all;overflow-wrap:anywhere}
@@ -462,7 +482,7 @@
   <section id="aba-veiculos" hidden>
     <div class="painel">
       <h2>Veículos</h2>
-      <p class="sec-txt">Cadastre os veículos da frota. No detalhe de cada viagem, o escritório escolhe qual veículo foi usado.</p>
+      <p class="sec-txt">Cadastre os veículos da frota. Clique num veículo para ver a ficha: KM atual, motoristas e a linha do tempo de quilometragem.</p>
       <div class="form" style="grid-template-columns:1fr 2fr auto;align-items:end;margin-top:14px">
         <div><label for="vPlaca">Placa</label><input id="vPlaca" placeholder="ABC1D23" style="text-transform:uppercase"></div>
         <div><label for="vDesc">Descrição</label><input id="vDesc" placeholder="Ex.: Caminhão baú VW 24.280"></div>
@@ -470,7 +490,7 @@
       </div>
     </div>
     <div class="tabela"><table>
-      <thead><tr><th>Placa</th><th>Descrição</th><th>Situação</th><th></th></tr></thead>
+      <thead><tr><th>Placa</th><th>Descrição</th><th class="num">KM atual</th><th class="num">Viagens 30 dias</th><th class="num">KM 30 dias</th><th>Motoristas</th><th>Situação</th><th></th></tr></thead>
       <tbody id="tbVeiculos"></tbody>
     </table></div>
   </section>
@@ -549,6 +569,12 @@
     </table></div>
     <p class="sec-txt" id="gRodape"></p>
   </div>
+</aside>
+
+<!-- ficha do veículo ou do motorista -->
+<aside id="ficha" aria-label="Ficha">
+  <div class="g-topo"><h2 id="fTitulo"></h2><span id="fBadge"></span><button class="x" id="fFechar" title="Fechar">×</button></div>
+  <div class="g-corpo" id="fCorpo"></div>
 </aside>
 
 <div id="modal"><div class="caixa"><h3 id="mTitulo"></h3><div id="mCorpo"></div>
