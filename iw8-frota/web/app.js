@@ -75,8 +75,10 @@ async function todas(montar, bloco = 1000) {
     de += bloco;
   }
 }
-async function contas(corpo) {
-  const { data, error } = await sb.functions.invoke('contas', { body: corpo });
+const contas = corpo => funcao('contas', corpo);
+// Chama uma função do servidor e devolve a mensagem de erro dela em português
+async function funcao(nome, corpo) {
+  const { data, error } = await sb.functions.invoke(nome, { body: corpo });
   if (error) {
     let m = error.message;
     try { const j = await error.context.json(); if (j && j.erro) m = j.erro; } catch (_) {}
@@ -99,7 +101,7 @@ function irPara(a) {
   $('btEng').classList.toggle('ativo', a === 'celular' || a === 'ajustes');
   ABAS.forEach(x => $('aba-' + x).hidden = x !== a);
   window.scrollTo(0, 0);
-  if (a === 'locais') carregarLocais();
+  if (a === 'locais') { carregarLocais(); setTimeout(() => mapaLocal && mapaLocal.invalidateSize(), 50); }
   if (a === 'usuarios') carregarPessoas();
   if (a === 'veiculos') carregarVeiculos();
   if (a === 'celular') renderCelular();
@@ -444,25 +446,156 @@ $('btCsvParadas').onclick = async () => {
   finally { b.disabled = false; b.textContent = txt; }
 };
 
-// ---------- locais conhecidos ----------
+// ---------- locais ----------
+let editandoLocal = null, mapaLocal = null, alfinete = null, circulo = null, linkResolvido = '', pedidoLink = 0;
+const coord = n => n == null || isNaN(n) ? '' : Number(n).toFixed(6).replace('.', ',');
+function linhaLocal(l) {
+  return `<tr class="${l.ativo === false ? 'inativo' : ''}">
+    <td><b>${esc(l.nome)}</b><a class="lk" href="${mapsLink(l.lat, l.lon)}" target="_blank" rel="noopener">Abrir no Google Maps</a></td>
+    <td class="num">${dec(l.lat, 6)}</td><td class="num">${dec(l.lon, 6)}</td><td class="num">${num(l.raio)} m</td>
+    <td>${l.ativo === false ? '<span class="badge esc">Inativo</span>' : '<span class="badge ok">✓ Ativo</span>'}</td>
+    <td style="text-align:right;white-space:nowrap">
+      <button class="btn sec peq" data-editar="${esc(l.id)}">Editar</button>
+      ${l.ativo === false ? `<button class="btn sec peq" data-reativar="${esc(l.id)}">Reativar</button>` : ''}
+      <button class="btn perigo peq" data-del="${esc(l.id)}">Excluir</button></td></tr>`;
+}
+function renderLocais() {
+  const inat = $('lInativos').checked, busca = $('lBusca').value.trim().toLowerCase();
+  const lista = locais.filter(l => (inat || l.ativo !== false) && (!busca || l.nome.toLowerCase().includes(busca)));
+  const ocultos = locais.filter(l => l.ativo === false).length;
+  $('tbLocais').innerHTML = lista.length ? lista.map(linhaLocal).join('')
+    : `<tr><td colspan="6" class="vazio">${locais.length ? 'Nenhum local encontrado.' : 'Nenhum local cadastrado.'}</td></tr>`;
+  $('lInativos').parentElement.lastChild.textContent = ` Mostrar inativos${ocultos ? ' (' + ocultos + ')' : ''}`;
+}
 async function carregarLocais(silencioso) {
   try { locais = await q(sb.from('locais').select('*').order('nome')); } catch (e) { if (!silencioso) toast(e.message); return; }
-  $('tbLocais').innerHTML = locais.length ? locais.map(l => `<tr><td><b>${esc(l.nome)}</b></td>
-    <td class="num">${dec(l.lat, 6)}</td><td class="num">${dec(l.lon, 6)}</td><td class="num">${num(l.raio)} m</td>
-    <td style="text-align:right;white-space:nowrap"><a class="btn sec peq" href="${mapsLink(l.lat, l.lon)}" target="_blank" rel="noopener">Google Maps</a>
-    <button class="btn perigo peq" data-del="${esc(l.id)}">Excluir</button></td></tr>`).join('')
-    : '<tr><td colspan="5" class="vazio">Nenhum local cadastrado.</td></tr>';
+  renderLocais();
 }
+['lBusca', 'lInativos'].forEach(id => $(id).addEventListener('input', renderLocais));
+
+// aviso abaixo do link: tipo '' (atenção, laranja), 'erro' ou 'info'
+function statusLocal(txt, tipo = '') {
+  const el = $('lStatus');
+  el.hidden = !txt; el.innerHTML = txt ? `<div class="aviso ${tipo}">${esc(txt)}</div>` : '';
+}
+// Link do Google Maps → coordenadas, pela função resolver-local do servidor
+// Só consulta de novo se o texto mudou (ou com Enter), para a tela não pular ao sair do campo
+async function resolverLink(forcar) {
+  const link = $('lLink').value.trim();
+  if (!link || (link === linkResolvido && forcar !== true)) return;
+  linkResolvido = link;
+  const meu = ++pedidoLink;
+  statusLocal('Buscando as coordenadas do link…', 'info');
+  let r;
+  try { r = await funcao('resolver-local', { link }); }
+  catch (e) { if (meu === pedidoLink) statusLocal(msgErro(e), 'erro'); return; }
+  if (meu !== pedidoLink) return; // chegou resposta de um link antigo
+  if (!r || r.erro) { statusLocal(r && r.erro || 'Não consegui ler esse link.', 'erro'); return; }
+  $('lLat').value = coord(r.lat); $('lLon').value = coord(r.lon);
+  if (!$('lNome').value.trim() && r.nome) $('lNome').value = r.nome;
+  if (r.precisao === 'centro_do_mapa') statusLocal('Coordenada aproximada (centro do mapa). Confira no mapa.');
+  else statusLocal('');
+  atualizarMapaLocal(true);
+}
+$('lLink').addEventListener('paste', () => setTimeout(() => resolverLink(true), 0));
+$('lLink').addEventListener('blur', () => resolverLink());
+$('lLink').addEventListener('keydown', e => { if (e.key === 'Enter') resolverLink(true); });
+
+function lerCoords() {
+  const lat = lerNum($('lLat').value), lon = lerNum($('lLon').value);
+  const valido = lat != null && lon != null && !isNaN(lat) && !isNaN(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  return valido ? { lat, lon } : null;
+}
+function atualizarMapaLocal(centralizar) {
+  const el = $('lMapa'), c = lerCoords(), raio = lerNum($('lRaio').value) || 200;
+  if (!c) {
+    if (mapaLocal) { mapaLocal.remove(); mapaLocal = alfinete = circulo = null; }
+    el.innerHTML = '<div class="mapa-off">Cole um link para ver o local no mapa.</div>';
+    return;
+  }
+  if (typeof L === 'undefined') { el.innerHTML = '<div class="mapa-off">Mapa indisponível no momento. As coordenadas continuam valendo.</div>'; return; }
+  const pos = [c.lat, c.lon];
+  if (!mapaLocal) {
+    el.innerHTML = '';
+    mapaLocal = L.map(el).setView(pos, 16);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaLocal);
+    const cor = getComputedStyle(document.documentElement).getPropertyValue('--laranja').trim() || '#F25C05';
+    circulo = L.circle(pos, { radius: raio, color: cor, weight: 2, fillColor: cor, fillOpacity: .15 }).addTo(mapaLocal);
+    alfinete = L.marker(pos, { draggable: true, icon: L.divIcon({ className: '', html: '<span class="marc">●</span>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(mapaLocal);
+    alfinete.on('drag', () => circulo.setLatLng(alfinete.getLatLng()));
+    alfinete.on('dragend', () => {
+      const p = alfinete.getLatLng();
+      $('lLat').value = coord(p.lat); $('lLon').value = coord(p.lng);
+      statusLocal('Posição ajustada no mapa.', 'info');
+    });
+    centralizar = true;
+  }
+  alfinete.setLatLng(pos); circulo.setLatLng(pos); circulo.setRadius(raio);
+  if (centralizar) mapaLocal.fitBounds(L.latLng(pos).toBounds(raio * 2.4), { maxZoom: 17 });
+  setTimeout(() => mapaLocal && mapaLocal.invalidateSize(), 50);
+}
+['lLat', 'lLon', 'lRaio'].forEach(id => $(id).addEventListener('input', () => atualizarMapaLocal(false)));
+['lLat', 'lLon'].forEach(id => $(id).addEventListener('change', () => atualizarMapaLocal(true)));
+
+function limparFormLocal() {
+  editandoLocal = null; linkResolvido = ''; pedidoLink++;
+  ['lNome', 'lLink', 'lLat', 'lLon'].forEach(i => $(i).value = '');
+  $('lRaio').value = '200';
+  $('lTitulo').textContent = 'Novo local';
+  $('btAddLocal').textContent = 'Adicionar local';
+  $('btCancLocal').hidden = true;
+  statusLocal('');
+  atualizarMapaLocal();
+}
+function editarLocal(l) {
+  editandoLocal = l.id; pedidoLink++;
+  $('lNome').value = l.nome; $('lLink').value = linkResolvido = l.link_maps || '';
+  $('lLat').value = coord(l.lat); $('lLon').value = coord(l.lon); $('lRaio').value = fmtNum(l.raio);
+  $('lTitulo').textContent = 'Editar local';
+  $('btAddLocal').textContent = 'Salvar alterações';
+  $('btCancLocal').hidden = false;
+  statusLocal(l.ativo === false ? 'Este local está inativo: não aparece nas listas de escolha.' : '', 'info');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  atualizarMapaLocal(true);
+  $('lNome').focus({ preventScroll: true });
+}
+$('btCancLocal').onclick = limparFormLocal;
 $('btAddLocal').onclick = async () => {
-  const nome = $('lNome').value.trim(), lat = lerNum($('lLat').value), lon = lerNum($('lLon').value), raio = lerNum($('lRaio').value) || 200;
-  if (!nome || lat == null || lon == null || isNaN(lat) || isNaN(lon)) return toast('Informe nome, latitude e longitude.');
-  try { await q(sb.from('locais').insert({ nome, lat, lon, raio })); ['lNome', 'lLat', 'lLon'].forEach(i => $(i).value = ''); toast('Local adicionado.'); carregarLocais(); }
-  catch (e) { toast(e.message); }
+  const nome = $('lNome').value.trim(), c = lerCoords(), raio = lerNum($('lRaio').value);
+  if (!nome) return toast('Informe o nome do local.');
+  if (!c) return toast('Informe latitude e longitude (cole o link do Google Maps).');
+  if (!(raio > 0)) return toast('Informe o raio em metros.');
+  const link = $('lLink').value.trim();
+  const reg = { nome, lat: c.lat, lon: c.lon, raio, link_maps: /^https?:\/\//i.test(link) ? link : '' };
+  const b = $('btAddLocal'); b.disabled = true;
+  try {
+    if (editandoLocal) { await q(sb.from('locais').update(reg).eq('id', editandoLocal)); toast('Local salvo.'); }
+    else { await q(sb.from('locais').insert(reg)); toast('Local adicionado.'); }
+    limparFormLocal(); carregarLocais();
+  } catch (e) { toast(e.message); }
+  finally { b.disabled = false; }
 };
+async function ativarLocal(id, ativo) {
+  try { await q(sb.from('locais').update({ ativo }).eq('id', id)); toast(ativo ? 'Local reativado.' : 'Local desativado.'); carregarLocais(); }
+  catch (e) { toast(e.message); }
+}
 $('tbLocais').onclick = async e => {
-  const b = e.target.closest('[data-del]'); if (!b) return;
-  if (!await modal('Excluir local?', '<p>As paradas nesse lugar deixam de receber o nome automaticamente.</p>', 'Excluir')) return;
-  try { await q(sb.from('locais').delete().eq('id', b.dataset.del)); carregarLocais(); } catch (err) { toast(err.message); }
+  const be = e.target.closest('[data-editar]'), br = e.target.closest('[data-reativar]'), bd = e.target.closest('[data-del]');
+  if (be) { const l = locais.find(x => x.id === be.dataset.editar); if (l) editarLocal(l); return; }
+  if (br) return ativarLocal(br.dataset.reativar, true);
+  if (!bd) return;
+  const l = locais.find(x => x.id === bd.dataset.del); if (!l) return;
+  if (!await modal('Excluir local?', `<p><b>${esc(l.nome)}</b></p><p class="sec-txt">As paradas nesse lugar deixam de receber o nome automaticamente.</p>`, 'Excluir')) return;
+  try {
+    await q(sb.from('locais').delete().eq('id', l.id));
+    if (editandoLocal === l.id) limparFormLocal();
+    toast('Local excluído.'); carregarLocais();
+  } catch (err) {
+    if (!/foreign key|23503|rota_locais/i.test(err.message)) return toast(err.message);
+    if (l.ativo === false) return toast('Este local está em uma rota e não pode ser excluído. Ele já está inativo.');
+    if (await modal('Este local está em uma rota', `<p><b>${esc(l.nome)}</b> faz parte de pelo menos uma rota, então não pode ser excluído.</p>
+      <p class="sec-txt">Você pode <b>desativá-lo</b>: ele sai das listas de escolha, mas as rotas e as viagens antigas continuam com ele. Dá para reativar depois.</p>`, 'Desativar')) ativarLocal(l.id, false);
+  }
 };
 
 // ---------- usuários (motoristas e escritório) ----------

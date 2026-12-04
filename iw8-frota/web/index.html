@@ -131,6 +131,20 @@
   .qr img{width:240px;height:240px;image-rendering:pixelated;margin:10px 0}
   .qr .sec-txt{font-family:var(--font-mono);font-size:11.5px}
   .ok-txt{color:var(--text-primary)} .erro-txt{color:var(--danger-ink)}
+  /* locais: formulário + mini mapa */
+  .local-grade{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:14px;align-items:start}
+  .form .l3{grid-column:1/-1}
+  input.mono{font-family:var(--font-mono);font-size:14px;font-variant-numeric:tabular-nums}
+  .dica{margin:6px 0 0;color:var(--text-muted);font-size:12.5px;line-height:1.45}
+  .mapa-mini{height:300px;border:1px solid var(--border);background:var(--surface-deep)}
+  .aviso{background:var(--accent);color:var(--text-on-orange);padding:10px 12px;font-family:var(--font-mono);font-size:12px;letter-spacing:.03em}
+  .aviso.erro{background:transparent;color:var(--danger-ink);box-shadow:inset 0 0 0 1px var(--danger)}
+  .aviso.info{background:var(--surface-raised);color:var(--text-secondary);box-shadow:inset 0 0 0 1px var(--border)}
+  .barra-lista{margin-top:18px;border-bottom:0}
+  .barra-lista input:not([type=checkbox]){width:240px;max-width:100%}
+  tr.inativo td:not(:last-child){opacity:.6}
+  td .lk{color:var(--text-secondary);font-size:11.5px;text-decoration:underline;margin-left:10px;white-space:nowrap}
+  @media (max-width:900px){.local-grade{grid-template-columns:1fr}.mapa-mini{height:240px}}
   /* PIN com botão COPIAR */
   .pin-caixa{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-raised);border:1px solid var(--border);padding:12px 14px;margin:10px 0}
   .pin-txt{flex:1;min-width:0;font-family:var(--font-mono);font-size:17px;font-weight:500;letter-spacing:.02em;user-select:all;overflow-wrap:anywhere}
@@ -263,19 +277,33 @@
   <!-- LOCAIS -->
   <section id="aba-locais" hidden>
     <div class="painel">
-      <h2>Locais conhecidos</h2>
-      <p class="sec-txt">Quando o caminhão para dentro do raio de um local cadastrado (empresa, depósito, obras e clientes frequentes), a parada recebe o nome automaticamente.
-        Dica: no detalhe de uma viagem, use “Salvar como local” numa parada.</p>
-      <div class="form" style="grid-template-columns:2fr 1fr 1fr 1fr auto;align-items:end;margin-top:14px">
-        <div><label for="lNome">Nome</label><input id="lNome" placeholder="Ex.: Pátio IW8"></div>
-        <div><label for="lLat">Latitude</label><input id="lLat" placeholder="-23,550520"></div>
-        <div><label for="lLon">Longitude</label><input id="lLon" placeholder="-46,633308"></div>
-        <div><label for="lRaio">Raio (m)</label><input id="lRaio" value="200"></div>
-        <div><button class="btn" id="btAddLocal">Adicionar</button></div>
+      <h2 id="lTitulo">Novo local</h2>
+      <p class="sec-txt">Empresa, depósitos, obras e clientes. Quando o caminhão para dentro do raio de um local, a parada recebe o nome sozinha. Os locais também montam as rotas.</p>
+      <div class="local-grade">
+        <div class="form" style="grid-template-columns:1fr 1fr 1fr">
+          <div class="l3"><label for="lLink">Link do Google Maps</label>
+            <input id="lLink" placeholder="Cole aqui o link (ex.: https://maps.app.goo.gl/...)" autocomplete="off">
+            <p class="dica">No Google Maps, toque no lugar para fixar o alfinete e use Compartilhar → Copiar link. Também aceita “-23,5505, -46,6333”.</p></div>
+          <div class="l3" id="lStatus" hidden></div>
+          <div class="l3"><label for="lNome">Nome</label><input id="lNome" placeholder="Ex.: Pátio IW8"></div>
+          <div><label for="lLat">Latitude</label><input id="lLat" class="mono" inputmode="decimal" placeholder="-23,550520"></div>
+          <div><label for="lLon">Longitude</label><input id="lLon" class="mono" inputmode="decimal" placeholder="-46,633308"></div>
+          <div><label for="lRaio">Raio (m)</label><input id="lRaio" class="mono" inputmode="numeric" value="200"></div>
+        </div>
+        <div id="lMapa" class="mapa-mini"><div class="mapa-off">Cole um link para ver o local no mapa.</div></div>
+      </div>
+      <div class="acoes">
+        <button class="btn" id="btAddLocal">Adicionar local</button>
+        <button class="btn sec" id="btCancLocal" hidden>Cancelar edição</button>
+        <span class="sec-txt">Arraste o alfinete no mapa para ajustar a posição.</span>
       </div>
     </div>
+    <div class="filtros barra-lista">
+      <div><label for="lBusca">Buscar</label><input id="lBusca" placeholder="Nome do local"></div>
+      <label class="chk"><input type="checkbox" id="lInativos"> Mostrar inativos</label>
+    </div>
     <div class="tabela"><table>
-      <thead><tr><th>Nome</th><th class="num">Latitude</th><th class="num">Longitude</th><th class="num">Raio</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th class="num">Latitude</th><th class="num">Longitude</th><th class="num">Raio</th><th>Situação</th><th></th></tr></thead>
       <tbody id="tbLocais"></tbody>
     </table></div>
   </section>
