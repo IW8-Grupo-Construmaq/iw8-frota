@@ -1,0 +1,40 @@
+name: Diagnóstico do APK
+
+# Examina o APK que os motoristas baixam (o publicado no Supabase) com as ferramentas
+# oficiais do Android: assinatura, versão, permissões e alinhamento. Roda só neste ramo.
+on:
+  push:
+    branches: [diagnostico-apk]
+
+permissions:
+  contents: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Examinar
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          curl -sSfL -o publicado.apk "https://apyoefoznnkztbqtjenr.supabase.co/storage/v1/object/public/app/IW8-Caminhao.apk?diag=$GITHUB_RUN_ID"
+          {
+            echo "# Diagnóstico do APK publicado"
+            echo
+            echo "build-tools: $BT"
+            echo '```'
+            ls -l publicado.apk; sha256sum publicado.apk
+            echo "--- zip"; unzip -t -q publicado.apk 2>&1 | tail -2
+            echo "--- badging"; "$BT/aapt2" dump badging publicado.apk 2>&1 | head -40
+            echo "--- apksigner"; "$BT/apksigner" verify -v --print-certs publicado.apk 2>&1 | head -30
+            echo "--- zipalign"; "$BT/zipalign" -c -P 16 -v 4 publicado.apk 2>&1 | tail -5
+            echo "--- arquivos nativos/estranhos"; unzip -l publicado.apk | grep -E "\.so$|testOnly" | head
+            echo "--- manifest (testOnly, debuggable)"; "$BT/aapt2" dump xmltree --file AndroidManifest.xml publicado.apk 2>&1 | grep -E "testOnly|debuggable|minSdk|targetSdk|sharedUserId|installLocation" | head
+            echo '```'
+          } > /tmp/DIAG.md 2>&1
+          cat /tmp/DIAG.md
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git switch --orphan diag-tmp
+          cp /tmp/DIAG.md DIAGNOSTICO.md
+          git add DIAGNOSTICO.md && git commit -q -m "Diagnóstico #$GITHUB_RUN_NUMBER"
+          git push -f origin HEAD:diagnostico-resultado
