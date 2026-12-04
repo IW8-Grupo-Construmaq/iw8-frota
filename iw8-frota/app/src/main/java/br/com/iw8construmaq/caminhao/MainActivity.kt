@@ -1115,6 +1115,7 @@ class MainActivity : ComponentActivity() {
         c.addView(rodape)
         c.addView(link("Sair / trocar de motorista") { aoSair() })
 
+        atualizarSalvarRota()
         setContentView(raiz)
         ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -1124,6 +1125,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun atualizarSalvarRota() {
+        if (!::iRoteiro.isInitialized || !::iSalvarRota.isInitialized || !::iNomeRota.isInitialized) return
         val ok = iRoteiro.completo() && iRoteiro.todosLocais()
         iSalvarRota.isEnabled = ok
         iSalvarRota.alpha = if (ok) 1f else 0.45f
@@ -1238,7 +1240,9 @@ class MainActivity : ComponentActivity() {
             pai.addView(caixaPontos, margem())
             pai.addView(adicionar)
             pai.addView(cbIdaVolta)
-            desenhar()
+            // Sem avisar quem usa o editor: durante a montagem da tela ele ainda não existe
+            // (avisar aqui derrubava o app na abertura).
+            desenhar(avisar = false)
         }
 
         fun visivel(sim: Boolean) {
@@ -1258,7 +1262,7 @@ class MainActivity : ComponentActivity() {
         fun completo(): Boolean = pontos.all { it != null }
         fun todosLocais(): Boolean = pontos.all { !it?.localId.isNullOrEmpty() }
 
-        private fun desenhar() {
+        private fun desenhar(avisar: Boolean = true) {
             caixaPontos.removeAllViews()
             val n = pontos.size
             for (i in 0 until n) {
@@ -1301,7 +1305,7 @@ class MainActivity : ComponentActivity() {
                 aoMudar()
             }
             mostrar(cbIdaVolta, n == 2 && caixaPontos.visibility == View.VISIBLE)
-            aoMudar()
+            if (avisar) aoMudar()
         }
 
         private fun trocar(a: Int, b: Int) {
