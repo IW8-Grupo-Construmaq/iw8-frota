@@ -1,0 +1,35 @@
+name: Diagnóstico do APK
+
+on:
+  push:
+    branches: [diagnostico-apk]
+
+permissions:
+  contents: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Examinar
+        run: |
+          pip install -q androguard
+          curl -sSfL -o publicado.apk "https://apyoefoznnkztbqtjenr.supabase.co/storage/v1/object/public/app/IW8-Caminhao.apk?diag=$GITHUB_RUN_ID"
+          python3 - <<'PY'
+          from loguru import logger; logger.remove()
+          from androguard.core.apk import APK
+          import zipfile
+          a = APK('publicado.apk')
+          open('/tmp/manifesto.xml','w').write(a.get_android_manifest_axml().get_xml().decode())
+          z = zipfile.ZipFile('publicado.apk')
+          with open('/tmp/arquivos.txt','w') as f:
+              for i in sorted(z.infolist(), key=lambda i:i.filename): f.write(f"{i.filename}\t{i.file_size}\t{i.compress_type}\n")
+          PY
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump resources publicado.apk > /tmp/recursos.txt 2>&1 || true
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git switch --orphan diag-tmp
+          cp /tmp/manifesto.xml /tmp/arquivos.txt /tmp/recursos.txt .
+          git add manifesto.xml arquivos.txt recursos.txt && git commit -q -m "Diagnóstico #$GITHUB_RUN_NUMBER"
+          git push -f origin HEAD:diagnostico-resultado
