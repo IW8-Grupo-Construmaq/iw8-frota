@@ -30,6 +30,6 @@ jobs:
           "$BT/aapt2" dump resources publicado.apk > /tmp/recursos.txt 2>&1 || true
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git switch --orphan diag-tmp
-          cp /tmp/manifesto.xml /tmp/arquivos.txt /tmp/recursos.txt .
-          git add manifesto.xml arquivos.txt recursos.txt && git commit -q -m "Diagnóstico #$GITHUB_RUN_NUMBER"
+          cp /tmp/manifesto.xml /tmp/arquivos.txt /tmp/recursos.txt . && cp publicado.apk IW8-Caminhao-3.0.108.apk
+          git add manifesto.xml arquivos.txt recursos.txt IW8-Caminhao-3.0.108.apk && git commit -q -m "Diagnóstico #$GITHUB_RUN_NUMBER"
           git push -f origin HEAD:diagnostico-resultado
